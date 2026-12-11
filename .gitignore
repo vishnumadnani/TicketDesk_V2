@@ -42,3 +42,6 @@ UpgradeReport.css
 ## Local Workspace File Activity Tracker (IDE only)
 WORKSPACE_TRACKER.md
 workspace_tracker*.md
+
+# Ignore SearchMonitor App.config containing Azure Storage keys
+TicketDesk.SearchMonitor.Job/App.config
