@@ -1,0 +1,305 @@
+@using System.Linq
+@using TicketDesk.Domain
+@using TicketDesk.Domain.Model
+@using TicketDesk.Web.Identity.Model
+@model IEnumerable<TicketEvent>
+
+<style>
+    .activity-timeline {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 4px 0 10px 0;
+    }
+    
+    /* Compact System Log Line */
+    .activity-log-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: #475569;
+        padding: 2px 0;
+    }
+    .log-avatar-mini {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #EEF2FF;
+        color: var(--theme-color);
+        font-size: 10px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .log-user-name {
+        font-weight: 600;
+        color: var(--black, #0F172A);
+    }
+    .log-action-text {
+        color: var(--gray, #64748B);
+    }
+    .log-status-pill {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        background: #D1FAE5;
+        color: #059669;
+    }
+    .log-time-ago {
+        color: var(--gray, #94A3B8);
+        font-size: 12px;
+        margin-left: auto;
+    }
+
+    /* Comment Speech Bubble Card */
+    .activity-comment-card {
+        background: var(--white);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 14px 16px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        transition: border-color 0.15s ease;
+    }
+    .activity-comment-card:hover {
+        border-color: #cbd5e1;
+    }
+    .comment-card-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .comment-user-avatar {
+        width: 25px;
+        height: 25px;
+        border-radius: 50%;
+        background: var(--theme-color);
+        color: var(--white);
+        font-size: 13px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .comment-user-name {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--black);
+    }
+    .comment-time-ago {
+        font-size: 12px;
+        color: var(--gray);
+        margin-left: 4px;
+    }
+    .comment-card-body {
+        font-size: 14px;
+        color: #334155;
+        line-height: 1.5;
+        word-break: break-word;
+        padding-left: 35px;
+    }
+    .comment-card-body p {
+        font-size: 14px;
+        margin-bottom: 6px;
+    }
+    .comment-card-body p:last-child {
+        margin-bottom: 0;
+    }
+    .comment-card-body ol {
+        list-style: decimal !important;
+        list-style-type: decimal !important;
+        padding-left: 20px !important;
+        margin: 6px 0 !important;
+    }
+    .comment-card-body ol > li {
+        list-style: decimal !important;
+        list-style-type: decimal !important;
+        display: list-item !important;
+        margin-bottom: 2px !important;
+    }
+    .comment-card-body ul {
+        list-style: disc !important;
+        list-style-type: disc !important;
+        padding-left: 20px !important;
+        margin: 6px 0 !important;
+    }
+    .comment-card-body ul > li {
+        list-style: disc !important;
+        list-style-type: disc !important;
+        display: list-item !important;
+        margin-bottom: 2px !important;
+    }
+    .comment-card-body img {
+        max-height: 140px;
+        max-width: 240px;
+        border-radius: 6px;
+        border: 1px solid var(--border-color);
+        margin-top: 4px;
+        cursor: pointer;
+    }
+    .comment-card-body video {
+        max-height: 240px;
+        max-width: 100%;
+        border-radius: 6px;
+        border: 1px solid var(--border-color);
+        margin-top: 4px;
+    }
+
+    /* User Mentions badge */
+    .user-mention, .user-mention-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        background: #EFF6FF;
+        color: #2563EB;
+        border: 1px solid #BFDBFE;
+        border-radius: 6px;
+        padding: 1px 7px 1px 5px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.4;
+        vertical-align: baseline;
+        user-select: all;
+    }
+    .user-mention:hover, .user-mention-tag:hover {
+        background: #DBEAFE;
+        color: #1D4ED8;
+    }
+
+    /* Lightbox Modal */
+    #activityImageModal {
+        display: none;
+        position: fixed;
+        z-index: 99999;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(15, 23, 42, 0.85);
+        backdrop-filter: none;
+        align-items: center;
+        justify-content: center;
+    }
+    #activityImageModal.show {
+        display: flex;
+    }
+    #activityImageModal img {
+        max-width: 90vw;
+        max-height: 88vh;
+        border-radius: 8px;
+        box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+    .lightbox-close-btn {
+        position: absolute;
+        top: 20px;
+        right: 25px;
+        color: var(--white, #ffffff);
+        font-size: 28px;
+        cursor: pointer;
+    }
+</style>
+
+@functions {
+    public static string FormatTimeAgo(DateTime dt)
+    {
+        var ts = DateTime.Now - dt;
+        if (ts.TotalDays >= 2) return string.Format("{0} days ago", (int)ts.TotalDays);
+        if (ts.TotalDays >= 1) return "1 day ago";
+        if (ts.TotalHours >= 2) return string.Format("{0} hours ago", (int)ts.TotalHours);
+        if (ts.TotalHours >= 1) return "1 hour ago";
+        if (ts.TotalMinutes >= 2) return string.Format("{0} mins ago", (int)ts.TotalMinutes);
+        return "Just now";
+    }
+}
+
+<div class="activity-timeline">
+@if (Model != null && Model.Any())
+{
+    foreach (var evt in Model.OrderBy(c => c.EventDate))
+    {
+        var userInfo = evt.GetEventByInfo();
+        var displayName = userInfo != null ? userInfo.DisplayName : (evt.EventBy ?? "System");
+        var initial = displayName.Trim().Length > 0 ? displayName.Trim().Substring(0, 1).ToUpper() : "U";
+        var timeAgoStr = FormatTimeAgo(evt.EventDate.DateTime);
+        
+        var cmt = evt.HtmlComment();
+        var hasComment = !string.IsNullOrEmpty(cmt.ToString());
+
+        if (hasComment)
+        {
+            <div class="activity-comment-card">
+                <div class="comment-card-header">
+                    <div class="comment-user-avatar">@initial</div>
+                    <span class="comment-user-name">@displayName</span>
+                    <span class="comment-time-ago">&bull; @timeAgoStr</span>
+                </div>
+                <div class="comment-card-body">
+                    @Html.Raw(@cmt)
+                </div>
+
+            </div>
+        }
+        else
+        {
+            <div class="activity-log-row">
+                <div class="log-avatar-mini">@initial</div>
+                <span class="log-user-name">@displayName</span>
+                <span class="log-action-text">@evt.EventDescription</span>
+                <span class="log-time-ago">@timeAgoStr</span>
+            </div>
+        }
+    }
+}
+else
+{
+    <div style="padding: 24px; text-align: center; color: #94a3b8;">
+        <i class="fa fa-history" style="font-size: 24px; color: #cbd5e1; margin-bottom: 6px;"></i>
+        <div style="font-size: 13px; font-weight: 500; color: #64748b;">No activity recorded yet.</div>
+    </div>
+}
+</div>
+
+<!-- Lightbox Modal for Full Screen Image View -->
+<div id="activityImageModal" onclick="closeActivityImageModal(event)">
+    <span class="lightbox-close-btn" onclick="closeActivityImageModal(event)">&times;</span>
+    <img id="activityModalImg" src="" alt="Full Screen Image" />
+</div>
+
+
+<script>
+    $(document).ready(function () {
+        // Attach click handler to images inside details text and activity cards
+        $(document).off('click.lightboxImg', '#detailsText img, .comment-card-body img, .activity-comment-card img')
+                   .on('click.lightboxImg', '#detailsText img, .comment-card-body img, .activity-comment-card img', function () {
+            var src = $(this).attr('src');
+            if (src) {
+                $('#activityModalImg').attr('src', src);
+                $('#activityImageModal').addClass('show');
+            }
+        });
+
+        $('#detailsText img, .comment-card-body img, .activity-comment-card img').css('cursor', 'pointer').attr('title', 'Click to view full screen');
+    });
+
+    function closeActivityImageModal(e) {
+        if (e.target.id === 'activityImageModal' || $(e.target).hasClass('lightbox-close-btn')) {
+            $('#activityImageModal').removeClass('show');
+        }
+    }
+
+    $(document).keyup(function(e) {
+        if (e.key === "Escape") {
+            $('#activityImageModal').removeClass('show');
+        }
+    });
+</script>
+
+

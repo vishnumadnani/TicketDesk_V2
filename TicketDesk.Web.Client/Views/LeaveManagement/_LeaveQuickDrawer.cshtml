@@ -1,0 +1,862 @@
+@model TicketDesk.Web.Client.Models.LeaveApprovalViewModel
+
+@{
+  var selected = Model;
+  if (selected == null)
+  {
+    <div style="padding:40px 20px;text-align:center;color:#64748b;">
+      <i class="fa fa-exclamation-triangle" style="font-size:36px;color:#f59e0b;margin-bottom:10px;"></i>
+      <div style="font-size:15px;font-weight:700;">No Leave Details Available</div>
+    </div>
+    return;
+  }
+
+  bool isHod = ViewBag.IsHod != null ? (bool)ViewBag.IsHod : false;
+  bool isHead = ViewBag.IsHead != null ? (bool)ViewBag.IsHead : false;
+  bool isApprover = ViewBag.IsApproverRole != null ? (bool)ViewBag.IsApproverRole : (isHod || isHead);
+  bool canTakeAction = ViewBag.CanTakeAction != null ? (bool)ViewBag.CanTakeAction : false;
+  string currentRole = ViewBag.CurrentRole as string ?? (isHod ? "HOD" : (isHead ? "Head" : "Applicant"));
+
+  bool isHeadApplicant = string.Equals(selected.Designation, "HEAD", StringComparison.OrdinalIgnoreCase);
+  bool hasReportingHead = !isHeadApplicant
+                          && !string.IsNullOrEmpty(selected.ReportingHeadName)
+                          && !string.Equals(selected.ReportingHeadName, "Not Assigned", StringComparison.OrdinalIgnoreCase)
+                          && (selected.History == null || selected.History.Any(h => h.ApproverRole == "Head"));
+
+  string status = selected.ApplicationStatus ?? "";
+  bool isRejectedByHead = status.StartsWith("Rejected by Head", StringComparison.OrdinalIgnoreCase);
+  bool isRejectedByHod = status.StartsWith("Rejected by HOD", StringComparison.OrdinalIgnoreCase);
+  bool isRejected = isRejectedByHead || isRejectedByHod || status.Contains("Reject");
+
+  // Check if Head was bypassed
+  bool isHeadBypassed = selected.History != null && selected.History.Any(h => h.ApproverRole == "Head" && (h.Status == "Bypassed" || h.Status == "Skipped"));
+
+  bool step1Done = true;
+  bool step2Done = status == "Pending HOD Approval" || status == "Approved";
+  bool step2Rejected = isRejectedByHead;
+  bool step3Done = status == "Approved";
+  bool step3Rejected = isRejectedByHod;
+
+  bool step2Active = hasReportingHead && (status == "Pending Head Approval" || status == "Pending");
+  bool step3Active = status == "Pending HOD Approval" || (!hasReportingHead && (status == "Pending Head Approval" || status == "Pending"));
+
+  string statusBadgeClass = "badge-pending";
+  if (!string.IsNullOrEmpty(status))
+  {
+    if (status.Contains("Approved"))
+    {
+      statusBadgeClass = "badge-submitted";
+    }
+    else if (status.Contains("Reject"))
+    {
+      statusBadgeClass = "badge-rejected";
+    }
+  }
+
+  // Determine if dates are editable: Head or HOD reviewing Pending/Rejected, or updating an Approved application
+  bool isApproved = string.Equals(status, "Approved", StringComparison.OrdinalIgnoreCase);
+  bool isPending = status.StartsWith("Pending", StringComparison.OrdinalIgnoreCase);
+  bool canEditApproved = (isHod || isHead) && isApproved;
+  bool canEditDates = ((isHod || isHead) && canTakeAction && (isPending || isRejected)) || canEditApproved;
+}
+
+<!-- DRAWER HEADER -->
+<div class="td-drawer-header" style="background-color:var(--gray, #94A3B8);border-bottom:1px solid #7f8ea3;padding:16px 22px;color:#ffffff;">
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
+    <div style="flex:1;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+        <span style="font-size:18px;font-weight:700;color:#ffffff;font-family:monospace;letter-spacing:0.5px;text-shadow:0 1px 2px rgba(0,0,0,0.15);">
+          @(string.IsNullOrEmpty(selected.ApplicationNo) ? "LV-" + selected.Id : selected.ApplicationNo)
+        </span>
+        <span class="status-badge @statusBadgeClass" style="font-size:12px;padding:3px 10px;">
+          @(string.IsNullOrEmpty(selected.ApplicationStatus) ? "Pending" : selected.ApplicationStatus)
+        </span>
+      </div>
+      <div style="font-size:14.5px;font-weight:600;color:#ffffff;">
+        @(string.IsNullOrEmpty(selected.EmployeeName) ? "Employee" : selected.EmployeeName)
+        <span style="font-size:13px;font-weight:normal;color:#f1f5f9;margin-left:6px;opacity:0.95;">
+          (@(string.IsNullOrEmpty(selected.Designation) ? "Employee" : selected.Designation))
+        </span>
+      </div>
+    </div>
+    <button type="button" class="td-drawer-close" onclick="closeLeaveDrawer()" title="Close Drawer" style="background:none;border:none;font-size:24px;color:#ffffff;cursor:pointer;line-height:1;padding:0 4px;opacity:0.9;transition:opacity 0.15s ease;">&times;</button>
+  </div>
+</div>
+
+<style>
+  /* Stepper inside Drawer */
+  .td-drawer-stepper-wrap {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    max-width: 440px;
+    margin: 0 auto;
+    position: relative;
+  }
+
+  .td-drawer-step-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    z-index: 2;
+    min-width: 80px;
+    max-width: 100px;
+  }
+
+  .approval-step-circle {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 50% !important;
+    background: #f1f5f9;
+    color: #64748b;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border: 3px solid #ffffff !important;
+    box-shadow: 0 0 0 2px #cbd5e1 !important;
+    transition: all 0.25s ease !important;
+    flex-shrink: 0 !important;
+  }
+
+    .approval-step-circle.active {
+      background: var(--theme-color, #3B7DFD) !important;
+      color: #ffffff !important;
+      box-shadow: 0 0 0 2px var(--theme-color, #3B7DFD), 0 0 0 5px rgba(59, 125, 253, 0.18) !important;
+    }
+
+    .approval-step-circle.done {
+      background: #10b981 !important;
+      color: #ffffff !important;
+      box-shadow: 0 0 0 2px #10b981 !important;
+    }
+
+    .approval-step-circle.rejected {
+      background: #ef4444 !important;
+      color: #ffffff !important;
+      box-shadow: 0 0 0 2px #ef4444 !important;
+    }
+
+  .approval-step-line {
+    flex: 1;
+    height: 3px !important;
+    background: #e2e8f0;
+    margin: 18px 4px 0 4px !important;
+    position: relative;
+    z-index: 1;
+    border-radius: 2px;
+  }
+
+    .approval-step-line.done {
+      background: #10b981 !important;
+    }
+
+    .approval-step-line.active {
+      background: var(--theme-color, #3B7DFD) !important;
+    }
+
+    .approval-step-line.rejected {
+      background: #ef4444 !important;
+    }
+
+  .td-step-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #1e293b;
+    margin-top: 6px;
+    margin-bottom: 2px;
+    line-height: 1.2;
+  }
+
+  .td-step-sub {
+    font-size: 10.5px;
+    color: #64748b;
+    line-height: 1.2;
+  }
+
+    .td-step-title.text-rejected,
+    .td-step-sub.text-rejected {
+      color: #dc2626 !important;
+      font-weight: 600;
+    }
+
+  /* Info Grid Items inside Drawer */
+  .info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .info-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin: 0;
+  }
+
+  .info-value-box {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #1e293b;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 7px 12px;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    word-break: break-word;
+  }
+</style>
+
+<!-- DRAWER BODY -->
+<div class="td-drawer-body" style="padding:18px 22px 40px 22px;overflow-y:auto;background:#f8fafc;display:flex;flex-direction:column;gap:16px;">
+
+  <!-- Stepper Card -->
+  <div style="background:#ffffff;border:1px solid var(--border-color, #E2E8F0);border-radius:10px;padding:16px 20px;box-shadow:0 1px 3px rgba(16,24,40,0.03);">
+    <div class="td-drawer-stepper-wrap">
+
+      <!-- Step 1: User -->
+      <div class="td-drawer-step-col">
+        <div class="approval-step-circle @(step1Done ? "done" : "active")">
+          @(step1Done ? Html.Raw("<i class=\"fa fa-check\"></i>") : Html.Raw("1"))
+        </div>
+        <div class="td-step-title">User</div>
+        <div class="td-step-sub">Submitted</div>
+      </div>
+
+      @if (hasReportingHead)
+      {
+        <div class="approval-step-line @(step2Done || (step2Active && !isHeadApplicant) ? "done" : (step2Rejected ? "rejected" : ""))"></div>
+
+        <!-- Step 2: Head -->
+        <div class="td-drawer-step-col">
+          <div class="approval-step-circle @(step2Rejected ? "rejected" : (step2Done || isHeadApplicant ? "done" : (step2Active ? "active" : "")))">
+            @(isHeadApplicant ? Html.Raw("-") : (step2Rejected ? Html.Raw("<i class=\"fa fa-times\"></i>") : (step2Done ? Html.Raw("<i class=\"fa fa-check\"></i>") : Html.Raw("2"))))
+          </div>
+          <div class="td-step-title @(step2Rejected ? "text-rejected" : "")">Head</div>
+          <div class="td-step-sub @(step2Rejected ? "text-rejected" : "")">
+            @(isHeadApplicant ? "Skipped" : (step2Rejected ? "Rejected" : (step2Done ? "Approved" : (step2Active ? "Awaiting Review" : "Pending"))))
+          </div>
+        </div>
+
+        <div class="approval-step-line @(step3Done ? "done" : (step3Active ? "active" : (step3Rejected ? "rejected" : "")))"></div>
+      }
+      else
+      {
+        <div class="approval-step-line @(step3Done ? "done" : (step3Active ? "active" : (step3Rejected ? "rejected" : "")))"></div>
+      }
+
+      <!-- Step HOD -->
+      <div class="td-drawer-step-col">
+        <div class="approval-step-circle @(step3Rejected ? "rejected" : (step3Done ? "done" : (step3Active ? "active" : "")))">
+          @(step3Rejected ? Html.Raw("<i class=\"fa fa-times\"></i>") : (step3Done ? Html.Raw("<i class=\"fa fa-check\"></i>") : Html.Raw(hasReportingHead ? "3" : "2")))
+        </div>
+        <div class="td-step-title @(step3Rejected ? "text-rejected" : "")">HOD</div>
+        <div class="td-step-sub @(step3Rejected ? "text-rejected" : "")">
+          @(step3Rejected ? "Rejected" : (step3Done ? "Final Approved" : (step3Active ? "Awaiting Review" : "Final Approval")))
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Employee Information Card -->
+  <div style="background:#ffffff;border:1px solid var(--border-color, #E2E8F0);border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(16,24,40,0.03);">
+    <div style="font-size:14px;font-weight:700;color:#1e293b;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;gap:6px;">
+      <i class="fa fa-user" style="color:var(--gray, #94A3B8);"></i> Employee Information
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
+      <div class="info-item">
+        <label class="info-label">Application No.</label>
+        <div class="info-value-box" style="color:var(--gray, #94A3B8);font-weight:700;padding:7px 12px;min-height:36px;font-size:13px;">
+          @(string.IsNullOrEmpty(selected.ApplicationNo) ? "-" : selected.ApplicationNo)
+        </div>
+      </div>
+
+      <div class="info-item">
+        <label class="info-label">Employee Name</label>
+        <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+          @(string.IsNullOrEmpty(selected.EmployeeName) ? "-" : selected.EmployeeName)
+        </div>
+      </div>
+
+      <div class="info-item">
+        <label class="info-label">Designation</label>
+        <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+          @(string.IsNullOrEmpty(selected.Designation) ? "Employee" : selected.Designation)
+        </div>
+      </div>
+
+      <div class="info-item">
+        <label class="info-label">Department</label>
+        <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+          @(string.IsNullOrEmpty(selected.DepartmentName) ? "-" : selected.DepartmentName)
+        </div>
+      </div>
+
+      <div class="info-item">
+        <label class="info-label">Reporting Head</label>
+        <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+          @(string.IsNullOrEmpty(selected.ReportingHeadName) ? "Not Assigned" : selected.ReportingHeadName)
+        </div>
+      </div>
+
+      <div class="info-item">
+        <label class="info-label">HOD</label>
+        <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+          @(string.IsNullOrEmpty(selected.HodName) ? "Not Assigned" : selected.HodName)
+        </div>
+      </div>
+
+      <div class="info-item" style="grid-column:1 / -1;">
+        <label class="info-label">Applied On</label>
+        <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+          @(selected.CreatedAt.HasValue ? selected.CreatedAt.Value.ToString("dd-MMM-yyyy hh:mm tt") : "-")
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leave Details Card -->
+  @{
+    var dateDisplay = "-";
+    if (selected.FromDate.HasValue && selected.ToDate.HasValue)
+    {
+      dateDisplay = selected.FromDate.Value.Date == selected.ToDate.Value.Date
+        ? selected.FromDate.Value.ToString("dd-MMM-yyyy")
+        : selected.FromDate.Value.ToString("dd-MMM-yyyy") + " - " + selected.ToDate.Value.ToString("dd-MMM-yyyy");
+    }
+    else if (selected.FromDate.HasValue)
+    {
+      dateDisplay = selected.FromDate.Value.ToString("dd-MMM-yyyy");
+    }
+  }
+  <div style="background:#ffffff;border:1px solid var(--border-color, #E2E8F0);border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(16,24,40,0.03);">
+    <div style="font-size:14px;font-weight:700;color:#1e293b;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+      <div>
+        <i class="fa fa-calendar" style="color:var(--gray, #94A3B8);margin-right:4px;"></i> Leave Details
+      </div>
+      @if (canEditDates)
+      {
+        <span style="font-size:11.5px;font-weight:600;color:var(--gray, #94A3B8);background:rgba(148, 163, 184, 0.15);padding:3px 10px;border-radius:12px;display:inline-flex;align-items:center;gap:4px;">
+          <i class="fa fa-pencil"></i> @currentRole: Dates Editable
+        </span>
+      }
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;margin-bottom:12px;">
+      <div class="info-item">
+        <label class="info-label">Leave Reason</label>
+        <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+          @(string.IsNullOrEmpty(selected.LeaveReason) ? "-" : selected.LeaveReason)
+        </div>
+      </div>
+
+      <div class="info-item">
+        <label class="info-label">
+          Total Days
+          @if (canEditDates)
+          {
+            <span style="color:var(--gray, #94A3B8);font-weight:600;text-transform:none;">(Auto Calculated)</span>
+          }
+        </label>
+        <div style="position:relative;">
+          <input type="text" id="drawerTotalDaysInput" class="form-control" value="@(selected.TotalDays.HasValue ? selected.TotalDays.Value.ToString("0") : "0") Days" readonly="readonly" style="font-size:13px;height:38px;padding:6px 36px 6px 10px;border:1px solid var(--border-color, #E2E8F0);border-radius:8px;background:#f8fafc;color:#1e293b;font-weight:700;cursor:default;" />
+          <i class="fa fa-calculator" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--gray, #94A3B8);font-size:14px;pointer-events:none;" title="Auto calculates from dates"></i>
+        </div>
+      </div>
+
+      <!-- Leave Period (Start Date - End Date) -->
+      <div class="info-item" style="grid-column:1 / -1;">
+        <label class="info-label">
+          Leave Period (Start Date - End Date)
+          @if (canEditDates)
+          {
+            <span style="color:#ef4444;">*</span>
+            <span style="color:var(--gray, #94A3B8);font-weight:600;text-transform:none;margin-left:4px;">(Click to edit date range)</span>
+          }
+        </label>
+        @if (canEditDates)
+        {
+          <div style="position:relative;">
+            <input type="text" id="drawerLeaveDateRangePicker" class="form-control" value="@dateDisplay" placeholder="Click to select single date or date range..." readonly="readonly" style="font-size:13px;height:38px;padding:6px 36px 6px 10px;border:1.5px solid var(--gray, #94A3B8);border-radius:8px;background:#ffffff;color:#1e293b;font-weight:600;cursor:pointer;" />
+            <i class="fa fa-calendar" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--gray, #94A3B8);font-size:14px;pointer-events:none;"></i>
+          </div>
+          <input type="hidden" id="drawerFromDate" value="@(selected.FromDate.HasValue ? selected.FromDate.Value.ToString("yyyy-MM-dd") : "")" />
+          <input type="hidden" id="drawerToDate" value="@(selected.ToDate.HasValue ? selected.ToDate.Value.ToString("yyyy-MM-dd") : "")" />
+          <div id="drawerDateError" class="field-validation-error" style="display:none;color:#ef4444;font-size:12px;font-weight:600;margin-top:4px;line-height:1.3;"></div>
+        }
+        else
+        {
+          <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;font-weight:600;">
+            @dateDisplay
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="info-item" style="margin-bottom:12px;">
+      <label class="info-label">Contact During Leave</label>
+      <div class="info-value-box" style="padding:7px 12px;min-height:36px;font-size:13px;">
+        @(string.IsNullOrEmpty(selected.ContactDuringLeave) ? "Not Provided" : selected.ContactDuringLeave)
+      </div>
+    </div>
+
+    <div class="info-item">
+      <label class="info-label">Reason for Leave</label>
+      <div class="info-value-box" style="font-weight:normal;line-height:1.5;min-height:46px;padding:9px 12px;font-size:13px;">
+        @(string.IsNullOrEmpty(selected.Reason) ? "No reason specified" : selected.Reason)
+      </div>
+    </div>
+  </div>
+
+  <!-- Approval History Tracking Card -->
+  <div style="background:#ffffff;border:1px solid var(--border-color, #E2E8F0);border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(16,24,40,0.03);">
+    <div style="font-size:14px;font-weight:700;color:#1e293b;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;gap:6px;">
+      <i class="fa fa-history" style="color:var(--gray, #94A3B8);"></i> Approval History Tracking
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table class="history-table" style="font-size:12.5px;">
+        <thead>
+          <tr>
+            <th style="padding:8px 10px;font-size:11.5px;">LEVEL</th>
+            <th style="padding:8px 10px;font-size:11.5px;">APPROVER</th>
+            <th style="padding:8px 10px;font-size:11.5px;">STATUS</th>
+            <th style="padding:8px 10px;font-size:11.5px;">DATE</th>
+            <th style="padding:8px 10px;font-size:11.5px;">COMMENTS</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (selected.History != null && selected.History.Count > 0)
+          {
+            foreach (var item in selected.History)
+            {
+              string badgeClass = "badge-pending";
+              string iStatus = item.Status ?? "";
+              if (iStatus == "Submitted" || iStatus == "Approved")
+              {
+                badgeClass = "badge-submitted";
+              }
+              else if (iStatus.StartsWith("Reject"))
+              {
+                badgeClass = "badge-rejected";
+              }
+              else if (iStatus == "Skipped")
+              {
+                badgeClass = "badge-skipped";
+              }
+
+              <tr>
+                <td style="padding:8px 10px;"><strong>@(item.Level). @(item.ApproverRole ?? "")</strong></td>
+                <td style="padding:8px 10px;"><strong>@(item.ApproverName ?? "-")</strong></td>
+                <td style="padding:8px 10px;">
+                  <span class="status-badge @badgeClass" style="font-size:11px;padding:2px 8px;">
+                    @(string.IsNullOrEmpty(item.Status) ? "-" : item.Status)
+                  </span>
+                </td>
+                <td style="padding:8px 10px;white-space:nowrap;font-size:11.5px;">
+                  @(item.ActionDate.HasValue ? item.ActionDate.Value.ToString("dd-MMM-yyyy hh:mm tt") : "-")
+                </td>
+                <td style="padding:8px 10px;font-size:12px;">@(string.IsNullOrEmpty(item.Comments) ? "-" : item.Comments)</td>
+              </tr>
+            }
+          }
+          else
+          {
+            <tr>
+              <td colspan="5" style="text-align:center;color:#64748b;padding:14px;">No history records found.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Action Box (Decision & Approval for Approvers) / Status for Employee -->
+  @if (isApprover)
+  {
+    <div style="background:#ffffff;border:1.5px solid @(canTakeAction ? "rgba(148, 163, 184, 0.45)" : "#e2e8f0");border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(16,24,40,0.04);">
+      <div style="font-size:14px;font-weight:700;color:#1e293b;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;gap:6px;">
+        <i class="fa fa-gavel" style="color:var(--gray, #94A3B8);"></i> @currentRole Decision &amp; Action
+      </div>
+
+      @using (Html.BeginForm("ProcessApproval", "LeaveManagement", FormMethod.Post, new { id = "drawerApprovalActionForm" }))
+      {
+        @Html.AntiForgeryToken()
+        @Html.Hidden("LeaveApplicationId", selected.LeaveApplicationId)
+        <input type="hidden" id="DrawerActionInput" name="Action" value="" />
+
+        <!-- Hidden inputs for HOD updated dates -->
+        <input type="hidden" id="DrawerFromDateInput" name="FromDate" value="@(selected.FromDate.HasValue ? selected.FromDate.Value.ToString("yyyy-MM-dd") : "")" />
+        <input type="hidden" id="DrawerToDateInput" name="ToDate" value="@(selected.ToDate.HasValue ? selected.ToDate.Value.ToString("yyyy-MM-dd") : "")" />
+        <input type="hidden" id="DrawerTotalDaysInput" name="TotalDays" value="@(selected.TotalDays.HasValue ? selected.TotalDays.Value.ToString("0") : "0")" />
+
+        <div style="margin-bottom:14px;">
+          <label style="font-size:13px;font-weight:500;color:#344054;margin-bottom:6px;display:block;">
+            Comments / Justification
+            <span style="font-size:11.5px;font-weight:normal;color:#64748b;">(Mandatory when rejecting)</span>
+          </label>
+          <textarea id="DrawerComments" name="Comments" class="action-textarea" placeholder="Enter your review comments here..." style="min-height:75px;font-size:13px;" @((!canTakeAction && !canEditApproved) ? "disabled=\"disabled\"" : "")></textarea>
+        </div>
+
+        if (!canTakeAction && !canEditApproved)
+        {
+          <div style="padding:10px 14px;background:#f8fafc;border-radius:8px;color:#475569;font-size:12.5px;margin-bottom:10px;display:flex;align-items:center;gap:8px;border:1px solid var(--border-color, #E2E8F0);">
+            <i class="fa fa-info-circle" style="color:#64748b;font-size:15px;"></i>
+            <span>This application has status <strong>@(string.IsNullOrEmpty(selected.ApplicationStatus) ? "-" : selected.ApplicationStatus)</strong>. Actions are disabled for your role.</span>
+          </div>
+        }
+        else if (canEditApproved && !canTakeAction)
+        {
+          <div style="display:flex;justify-content:flex-end;gap:10px;align-items:center;margin-top:6px;">
+            <button type="submit" class="btn-action-approve" data-action="UpdateApproved" id="btnDrawerUpdateApproved" style="padding:9px 20px;font-size:13px;">
+              <i class="fa fa-save"></i> Save Changes
+            </button>
+          </div>
+        }
+        else
+        {
+          <div style="display:flex;justify-content:flex-end;gap:10px;align-items:center;margin-top:6px;">
+            <button type="submit" class="btn-action-reject" data-action="Reject" id="btnDrawerReject" style="padding:9px 18px;font-size:13px;">
+              <i class="fa fa-times"></i> Reject
+            </button>
+
+            @if (isHod)
+            {
+              bool isPendingHeadApp = status == "Pending Head Approval" || status == "Pending";
+              string btnLabel = isRejected ? "Re-Approve (Final)" : (isPendingHeadApp ? "Direct Approve (HOD)" : "Final Approve");
+              <button type="submit" class="btn-action-approve" data-action="Approve" id="btnDrawerApprove" style="padding:9px 20px;font-size:13px;" title="@(isPendingHeadApp ? "Directly approve this leave application without waiting for Head review" : "Finalize leave approval")">
+                <i class="fa fa-check"></i> @btnLabel
+              </button>
+            }
+            else
+            {
+              <button type="submit" class="btn-action-approve" data-action="Approve" id="btnDrawerApprove" style="padding:9px 20px;font-size:13px;">
+                <i class="fa fa-check"></i> @(isRejected ? "Re-Approve & Send to HOD" : "Approve & Send to HOD")
+              </button>
+            }
+          </div>
+        }
+      }
+    </div>
+  }
+  else
+  {
+    <!-- Applicant View: Status Banner -->
+    <div style="background:#ffffff;border:1px solid var(--border-color, #E2E8F0);border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(16,24,40,0.03);display:flex;align-items:center;justify-content:space-between;">
+      <div>
+        <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.04em;">Application Status</div>
+        <div style="font-size:14px;font-weight:600;color:#1e293b;margin-top:4px;">
+          Currently: <span class="status-badge @statusBadgeClass" style="font-size:12px;padding:3px 10px;">@selected.ApplicationStatus</span>
+        </div>
+      </div>
+      <button type="button" class="btn btn-default btn-sm" onclick="closeLeaveDrawer()" style="border-radius:6px;font-weight:600;border:1px solid #D0D5DD;">
+        <i class="fa fa-times"></i> Close
+      </button>
+    </div>
+  }
+</div>
+
+<style type="text/css">
+  .btn-action-approve {
+    background: #10B981 !important;
+    color: #ffffff !important;
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 9px 22px;
+    border-radius: 8px;
+    border: 1px solid #10B981 !important;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 2px 6px rgba(16, 185, 129, 0.3);
+    transition: all 0.2s ease-in-out;
+  }
+
+    .btn-action-approve:hover:not(:disabled) {
+      background: #059669 !important;
+      border-color: #059669 !important;
+      color: #ffffff !important;
+      box-shadow: 0 4px 10px rgba(16, 185, 129, 0.4);
+    }
+
+  .btn-action-reject {
+    background: #dc2626 !important;
+    color: #ffffff !important;
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 9px 20px;
+    border-radius: 8px;
+    border: 1px solid #dc2626 !important;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25);
+    transition: all 0.2s ease-in-out;
+  }
+
+    .btn-action-reject:hover {
+      background: #b91c1c !important;
+      border-color: #b91c1c !important;
+      box-shadow: 0 4px 10px rgba(220, 38, 38, 0.35);
+    }
+
+  /* DateRangePicker Month & Year Inline Styling */
+  .daterangepicker .drp-calendar th.month {
+    display: table-cell !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+    padding: 4px 2px !important;
+  }
+
+  .daterangepicker select.monthselect,
+  .daterangepicker select.yearselect {
+    display: inline-block !important;
+    width: auto !important;
+    min-width: 65px !important;
+    height: 30px !important;
+    line-height: 28px !important;
+    padding: 2px 6px !important;
+    margin: 0 3px !important;
+    vertical-align: middle !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #1e293b !important;
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    cursor: pointer !important;
+    box-sizing: border-box !important;
+  }
+
+  .daterangepicker select.monthselect:focus,
+  .daterangepicker select.yearselect:focus {
+    border-color: #3b82f6 !important;
+    outline: none !important;
+  }
+</style>
+
+<script type="text/javascript">
+//TODO: Added By Vishnu 26-10-2026 - Allow approvals for existing leave applications with past dates, exclude current app from overlap check, and fix daterangepicker sync
+  var drawerCurrentAppId = @selected.Id;
+  var drawerOtherApps = [
+    @if (ViewBag.EmployeeOtherApps != null)
+    {
+      foreach (dynamic oa in ViewBag.EmployeeOtherApps)
+      {
+        <text>{
+          id: @oa.Id,
+          appNo: 'LV-@oa.Id',
+          status: '@(oa.Status ?? "")',
+          from: '@(oa.FromDate != null ? Convert.ToDateTime(oa.FromDate).ToString("yyyy-MM-dd") : "")',
+          to: '@(oa.ToDate != null ? Convert.ToDateTime(oa.ToDate).ToString("yyyy-MM-dd") : "")'
+        },</text>
+      }
+    }
+  ];
+
+  function setDrawerDateError(msg) {
+    if (msg) {
+      $('#drawerDateError').text(msg).show();
+      $('#drawerLeaveDateRangePicker').css({
+        'border-color': '#ef4444',
+        'box-shadow': '0 0 0 3px rgba(239, 68, 68, 0.15)'
+      });
+      $('#btnDrawerApprove').prop('disabled', true);
+    } else {
+      $('#drawerDateError').text('').hide();
+      $('#drawerLeaveDateRangePicker').css({
+        'border-color': 'var(--theme-color, #3B7DFD)',
+        'box-shadow': ''
+      });
+      $('#btnDrawerApprove').prop('disabled', false);
+    }
+  }
+
+  function validateDrawerLeaveDates(startM, endM) {
+    if (!startM || !startM.isValid() || !endM || !endM.isValid()) {
+      setDrawerDateError('Please select a valid Leave Period.');
+      return false;
+    }
+
+    // 1. Date Order Check
+    if (endM.isBefore(startM)) {
+      setDrawerDateError('To date cannot be earlier than From date.');
+      return false;
+    }
+
+    // 2. Max 10 Days Check
+    var diffDays = endM.diff(startM, 'days') + 1;
+    if (diffDays > 10) {
+      setDrawerDateError('Leave Period cannot exceed 10 days. Please select up to 10 days only.');
+      return false;
+    }
+
+    // 3. Duplicate / Overlapping Date Check with applicant's OTHER applications
+    var selectedStart = startM.clone().startOf('day');
+    var selectedEnd = endM.clone().endOf('day');
+
+    for (var i = 0; i < drawerOtherApps.length; i++) {
+      var oa = drawerOtherApps[i];
+      if (oa.id && oa.id === drawerCurrentAppId) continue; // Exclude current application
+      if (oa.from && oa.to) {
+        if (oa.status && oa.status.indexOf('Reject') >= 0) continue;
+        var oaStart = moment(oa.from, 'YYYY-MM-DD').startOf('day');
+        var oaEnd = moment(oa.to, 'YYYY-MM-DD').endOf('day');
+        if (oaStart.isValid() && oaEnd.isValid()) {
+          if (selectedStart.isSameOrBefore(oaEnd) && selectedEnd.isSameOrAfter(oaStart)) {
+            setDrawerDateError('You already have a leave application for the selected date(s).');
+            return false;
+          }
+        }
+      }
+    }
+
+    // Valid!
+    setDrawerDateError(null);
+    return true;
+  }
+
+  var $drawerPicker = $('#drawerLeaveDateRangePicker');
+  if ($drawerPicker.length && typeof $.fn.daterangepicker === 'function') {
+    var fromVal = $.trim($('#drawerFromDate').val());
+    var toVal = $.trim($('#drawerToDate').val());
+
+    var startMoment = fromVal ? moment(fromVal, ['YYYY-MM-DD', 'DD-MM-YYYY', 'DD-MMM-YYYY', moment.ISO_8601]) : moment().startOf('day');
+    if (!startMoment.isValid()) {
+      startMoment = moment().startOf('day');
+    }
+
+    var endMoment = toVal ? moment(toVal, ['YYYY-MM-DD', 'DD-MM-YYYY', 'DD-MMM-YYYY', moment.ISO_8601]) : startMoment.clone();
+    if (!endMoment.isValid() || endMoment.isBefore(startMoment)) {
+      endMoment = startMoment.clone();
+    }
+
+    $drawerPicker.daterangepicker({
+      showDropdowns: true,
+      autoUpdateInput: false,
+      autoApply: false,
+      linkedCalendars: false,
+      opens: 'left',
+      drops: 'down',
+      startDate: startMoment,
+      endDate: endMoment,
+      maxSpan: { days: 9 },
+      locale: {
+        format: 'DD-MMM-YYYY',
+        applyLabel: 'Apply',
+        cancelLabel: 'Clear'
+      }
+    });
+
+    // Force single-calendar display: hide the right panel that daterangepicker
+    // renders in range mode. We do this via JS because the drawer is AJAX-injected
+    // and does not inherit the page-level CSS from LeaveApplications.cshtml.
+    var drpInst = $drawerPicker.data('daterangepicker');
+    if (drpInst && drpInst.container) {
+      drpInst.container.find('.drp-calendar.right').hide();
+      drpInst.container.find('.drp-calendar.left').css({
+        'float': 'none',
+        'width': '100%',
+        'max-width': '100%',
+        'margin': '0 auto'
+      });
+      drpInst.container.find('.drp-selected').hide();
+    }
+
+    $drawerPicker.on('show.daterangepicker', function (ev, picker) {
+      picker.container.css('z-index', 2000);
+      var offset = $drawerPicker.offset();
+      if (offset) {
+        var inputHeight = $drawerPicker.outerHeight();
+        picker.container.css('top', (offset.top + inputHeight + 4) + 'px');
+      }
+      picker.container.find('.drp-calendar.right').hide();
+      picker.container.find('.drp-calendar.left').css({
+        'float': 'none', 'width': '100%', 'max-width': '100%', 'margin': '0 auto'
+      });
+      picker.container.find('.drp-selected').hide();
+    });
+
+    // Close picker on drawer body scroll so it doesn't float away
+    $('.td-drawer-body').off('scroll.drp').on('scroll.drp', function () {
+      if ($drawerPicker.data('daterangepicker')) {
+        $drawerPicker.data('daterangepicker').hide();
+      }
+    });
+
+    // Set initial value
+    if (fromVal) {
+      var displayVal = (startMoment.isSame(endMoment, 'day'))
+        ? startMoment.format('DD-MMM-YYYY')
+        : startMoment.format('DD-MMM-YYYY') + ' - ' + endMoment.format('DD-MMM-YYYY');
+      $drawerPicker.val(displayVal);
+      var initialDays = endMoment.diff(startMoment, 'days') + 1;
+      $('#drawerTotalDaysInput').val((initialDays > 0 ? initialDays : 1) + ' Days');
+      $('#DrawerTotalDaysInput').val(initialDays > 0 ? initialDays : 1);
+    }
+
+    $drawerPicker.on('apply.daterangepicker', function (ev, picker) {
+      var startStr = picker.startDate.format('YYYY-MM-DD');
+      var endStr = picker.endDate.format('YYYY-MM-DD');
+      var totalDays = picker.endDate.diff(picker.startDate, 'days') + 1;
+
+      var startDisplay = picker.startDate.format('DD-MMM-YYYY');
+      var endDisplay = picker.endDate.format('DD-MMM-YYYY');
+      var isSingle = (startStr === endStr);
+      var displayText = isSingle ? startDisplay : (startDisplay + ' - ' + endDisplay);
+
+      $(this).val(displayText);
+      $('#drawerFromDate').val(startStr);
+      $('#drawerToDate').val(endStr);
+      $('#DrawerFromDateInput').val(startStr);
+      $('#DrawerToDateInput').val(endStr);
+      $('#DrawerTotalDaysInput').val(totalDays > 0 ? totalDays : 1);
+      $('#drawerTotalDaysInput').val((totalDays > 0 ? totalDays : 1) + ' Days');
+
+      validateDrawerLeaveDates(picker.startDate, picker.endDate);
+    });
+
+    $drawerPicker.on('cancel.daterangepicker', function (ev, picker) {
+      $(this).val('');
+      $('#drawerFromDate').val('');
+      $('#drawerToDate').val('');
+      $('#DrawerFromDateInput').val('');
+      $('#DrawerToDateInput').val('');
+      $('#DrawerTotalDaysInput').val('0');
+      $('#drawerTotalDaysInput').val('0 Days');
+      setDrawerDateError('Please select your Leave Period.');
+    });
+  }
+
+  function recalculateDrawerDays() {
+    var fromVal = $('#drawerFromDate').val();
+    var toVal = $('#drawerToDate').val();
+    if (!fromVal || !toVal) {
+      setDrawerDateError('Please select a valid Leave Period.');
+      return false;
+    }
+    var startM = moment(fromVal, ['YYYY-MM-DD', 'DD-MM-YYYY', 'DD-MMM-YYYY']);
+    var endM = moment(toVal, ['YYYY-MM-DD', 'DD-MM-YYYY', 'DD-MMM-YYYY']);
+    return validateDrawerLeaveDates(startM, endM);
+  }
+
+  $(document).off('click', '#btnDrawerReject').on('click', '#btnDrawerReject', function () {
+    $('#DrawerActionInput').val('Reject');
+  });
+  $(document).off('click', '#btnDrawerApprove').on('click', '#btnDrawerApprove', function () {
+    $('#DrawerActionInput').val('Approve');
+  });
+  $(document).off('click', '#btnDrawerUpdateApproved').on('click', '#btnDrawerUpdateApproved', function () {
+    $('#DrawerActionInput').val('UpdateApproved');
+  });
+</script>

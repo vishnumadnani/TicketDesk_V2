@@ -1,0 +1,1668 @@
+@using System.Text.RegularExpressions
+@model IEnumerable<TicketDesk.Web.Client.Models.RoleFeatureViewModel>
+@using TicketDesk.Web.Client.Models
+
+@{
+    ViewBag.Title = "Features for Role: " + (ViewBag.RoleName ?? "");
+}
+
+@section styles {
+    @Styles.Render("~/content/select2")
+    <style>
+        .role-features-container {
+            padding:20px 0;
+            min-height: calc(100vh - 80px);
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        /* Top Header & Breadcrumb Bar */
+        .role-features-topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .page-breadcrumb {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #475467;
+            font-weight: 500;
+        }
+
+        .page-breadcrumb a {
+            color: #475467;
+            text-decoration: none !important;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: color 0.15s ease;
+        }
+
+        .page-breadcrumb a:hover {
+            color: var(--theme-color);
+        }
+
+        .page-breadcrumb .bc-sep {
+            color: #98A2B3;
+        }
+
+        .page-breadcrumb .bc-current {
+            background-color: rgba(59, 125, 253, 0.06);
+            color: var(--theme-color);
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .role-features-top-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        /* Search input in top header */
+        .role-search-box {
+            position: relative;
+            width: 280px;
+        }
+
+        .role-search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            color: #64748B;
+            z-index: 5;
+        }
+
+        .role-search-input {
+            padding-left: 35px !important;
+        }
+
+        .role-search-input:focus {
+            border-color: var(--theme-color, #3B7DFD);
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+        }
+
+        .role-search-input::placeholder {
+            color: #94A3B8;
+            opacity: 1;
+        }
+
+        .search-clear-btn {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            cursor: pointer;
+            color: #98A2B3;
+            display: none;
+            font-size: 14px;
+            z-index: 5;
+        }
+
+        .search-clear-btn:hover {
+            color: #475467;
+        }
+
+        /* Save Button */
+        .btn-save-features {
+            background: var(--theme-color, #3B7DFD);
+            color: #ffffff !important;
+            border: 1px solid var(--theme-color, #3B7DFD);
+            border-radius: 8px;
+            height: 38px;
+            padding: 0 18px;
+            font-size: 13px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            cursor: pointer;
+            text-decoration: none !important;
+            box-shadow: 0 2px 4px rgba(79, 70, 229, 0.25);
+            transition: all 0.2s ease-in-out;
+            outline: none;
+            white-space: nowrap;
+        }
+
+        .btn-save-features:hover {
+            background: #ffffff;
+            color: var(--theme-color, #3B7DFD) !important;
+            border-color: var(--theme-color, #3B7DFD);
+        }
+
+        /* Navigation Tabs Card Container */
+        .tabs-card-container {
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px 16px;
+            box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+        }
+
+        .role-features-tabs {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border-bottom: none;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .role-features-tabs li {
+            margin: 0;
+        }
+
+        .role-features-tabs li a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 18px;
+            border-radius: 6px;
+            border: 1px solid #D0D5DD;
+            background: #ffffff;
+            color: #475467;
+            font-size: 13px;
+            font-weight: 500;
+            text-decoration: none !important;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .role-features-tabs li a:hover {
+            background: #F8FAFC;
+            border-color: #CBD5E1;
+            color: #0F172A;
+        }
+
+        .role-features-tabs li.active a,
+        .role-features-tabs li a.active {
+            background: #3B7DFD !important;
+            border-color: #3B7DFD !important;
+            color: #ffffff !important;
+            font-weight: 600;
+            box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+        }
+
+        /* Main Card Container */
+        .features-main-card {
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Slate-Gray Card Banner Header */
+        .features-card-banner {
+            background-color: var(--gray);
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: #ffffff;
+            border-radius: 11px 11px 0 0;
+            margin-bottom: 0;
+        }
+
+        .banner-title {
+            font-size: 15px;
+            font-weight: 600;
+            color: #ffffff;
+            margin: 0;
+            letter-spacing: 0.2px;
+        }
+
+        .banner-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .btn-banner-action {
+            background: #ffffff;
+            color: #334155;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            border-radius: 6px;
+            padding: 6px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            outline: none;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        }
+
+        .btn-banner-action:hover {
+            background: #F8FAFC;
+            color: #0F172A;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+        }
+
+        /* Inner Card Body with 24px Padding around table */
+        .features-card-body {
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            background: #ffffff;
+        }
+
+        /* Table Grid Structure & Scrollbar */
+        .features-table-wrap {
+            width: 100%;
+            overflow-x: auto;
+            overflow-y: auto;
+            max-height: 500px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: #ffffff;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 transparent;
+        }
+
+        .features-table-wrap::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .features-table-wrap::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .features-table-wrap::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 6px;
+        }
+
+        .features-grid-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            text-align: left;
+        }
+
+        .features-grid-table thead th {
+            position: sticky !important;
+            top: 0 !important;
+            z-index: 10 !important;
+            background-color: #F8FAFC !important;
+            padding: 14px 18px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #475467;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+            white-space: nowrap;
+        }
+
+        .features-grid-table thead th.th-visible {
+            text-align: center;
+        }
+
+        /* Group Header Rows */
+        .features-grid-table tr.group-header {
+            background-color: #ffffff !important;
+            cursor: pointer;
+            transition: background-color 0.12s ease;
+        }
+
+        .features-grid-table tr.group-header:hover {
+            background-color: #F8FAFC !important;
+        }
+
+        .features-grid-table tr.group-header td {
+            padding: 14px 18px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #475569;
+            border-top: none !important;
+            border-left: none !important;
+            border-right: 1px solid var(--border-color) !important;
+            border-bottom: 1px solid var(--border-color) !important;
+            vertical-align: middle;
+        }
+
+        .group-title-cell {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .group-chevron-icon {
+            color: var(--gray);
+            font-size: 14px;
+            transition: transform 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+        }
+
+        .group-header.expanded .group-chevron-icon {
+            transform: rotate(90deg);
+        }
+
+        .group-name-text {
+            font-weight: 600;
+            color: var(--theme-color);
+            font-size: 13.5px;
+        }
+
+        .group-count-pill {
+            background: var(--theme-color);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 500;
+            min-width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 6px;
+            line-height: 1;
+        }
+
+        /* Group Child Rows (Expanded state) */
+        .features-grid-table tr.group-child {
+            background-color: #F3F7FF;
+            transition: background-color 0.12s ease;
+        }
+
+        .features-grid-table tr.group-child:hover {
+            background-color: #EBF3FD;
+        }
+
+        .features-grid-table tr.group-child td {
+            padding: 13px 18px;
+            font-size: 14px;
+            color: #1E293B;
+            border: 1px solid var(--border-color);
+            vertical-align: middle;
+        }
+
+        .child-name-cell {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-left: 8px;
+        }
+
+        .child-hook-icon {
+            color: #94A3B8;
+            font-size: 14px;
+            font-weight: bold;
+            user-select: none;
+        }
+
+        .child-name-text {
+            font-weight: 400;
+            color: #475569;
+        }
+
+        .child-meta-text {
+            font-weight: 400;
+            color: #475467;
+            font-size: 14px;
+        }
+
+        /* Custom Checkbox */
+        .custom-checkbox-wrap {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            cursor: pointer;
+            margin: 0;
+            user-select: none;
+        }
+
+        .custom-checkbox-wrap input[type="checkbox"] {
+            position: absolute;
+            opacity: 0;
+            cursor: pointer;
+            height: 0;
+            width: 0;
+        }
+
+        .custom-checkbox-mark {
+            height: 18px;
+            width: 18px;
+            background-color: #ffffff;
+            border: 1.5px solid #CBD5E1;
+            border-radius: 4px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.15s ease-in-out;
+            box-sizing: border-box;
+        }
+
+        .custom-checkbox-wrap:hover input ~ .custom-checkbox-mark {
+            border-color: #94A3B8;
+            background-color: #F8FAFC;
+        }
+
+        .custom-checkbox-wrap input:checked ~ .custom-checkbox-mark {
+            background-color: #3B7DFD;
+            border-color: #3B7DFD;
+        }
+
+        .custom-checkbox-mark:after {
+            content: "";
+            display: none;
+            width: 4.5px;
+            height: 8.5px;
+            border: solid #ffffff;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg) translate(-0.5px, -1px);
+        }
+
+        .custom-checkbox-wrap input:checked ~ .custom-checkbox-mark:after {
+            display: block;
+        }
+
+        /* Search highlights */
+        mark.search-hit {
+            background-color: #FEF08A;
+            color: #854D0E;
+            padding: 0 2px;
+            border-radius: 2px;
+        }
+
+        /* Footer / Pagination */
+        .features-card-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 20px;
+            background-color: #ffffff;
+            border-top: 1px solid var(--border-color);
+            flex-wrap: wrap;
+            gap: 14px;
+        }
+
+        .pagination-left-info {
+            font-size: 14px;
+            color: #64748b;
+        }
+
+        .pagination-left-info strong {
+            font-weight: 500;
+        }
+
+        .pagination-right-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .groups-per-page-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #64748b;
+            font-weight: 500;
+        }
+
+        .rows-select-container {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .rows-select-container select,
+        .rows-select-container .number-select {
+            appearance: none !important;
+            -webkit-appearance: none !important;
+            -moz-appearance: none !important;
+            background-color: #ffffff !important;
+            border: 1px solid var(--border-color, #EAECF0) !important;
+            border-radius: 8px !important;
+            padding: 0 28px 0 12px !important;
+            font-size: 13.5px !important;
+            font-weight: 500 !important;
+            color: #0f172a !important;
+            height: 38px !important;
+            min-width: 68px !important;
+            cursor: pointer !important;
+            outline: none !important;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+            transition: all 0.15s ease-in-out !important;
+            line-height: normal !important;
+            display: inline-flex !important;
+            align-items: center !important;
+        }
+
+        .rows-select-container select:hover,
+        .rows-select-container .number-select:hover {
+            background-color: #f8fafc !important;
+            border-color: #cbd5e1 !important;
+            color: #0f172a !important;
+        }
+
+        .rows-select-container select:focus,
+        .rows-select-container .number-select:focus {
+            border-color: var(--theme-color, #3B7DFD) !important;
+            box-shadow: 0 0 0 2px rgba(59, 125, 253, 0.15) !important;
+        }
+
+        .rows-select-container .fa-angle-down {
+            position: absolute;
+            right: 10px;
+            color: #64748b;
+            font-size: 13px;
+            font-weight: 600;
+            pointer-events: none;
+        }
+
+        .pagination-btn-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .tbl-page-btn {
+            border-radius: 8px;
+            border: 1px solid var(--border-color, #EAECF0);
+            color: #334155;
+            background: #ffffff;
+            height: 38px;
+            min-width: 38px;
+            padding: 0 14px;
+            font-size: 14px;
+            font-weight: 500;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            text-decoration: none;
+            line-height: normal;
+            box-shadow: none;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+            outline: none;
+        }
+
+        .tbl-page-btn:hover:not(:disabled):not(.active) {
+            background-color: #F8FAFC;
+            border-color: #CBD5E1;
+            color: #0F172A;
+        }
+
+        .tbl-page-btn.active {
+            background-color: var(--theme-color, #3B7DFD) !important;
+            border-color: var(--theme-color, #3B7DFD) !important;
+            color: #ffffff !important;
+            font-weight: 600;
+            box-shadow: 0 1px 2px rgba(79, 70, 229, 0.2);
+        }
+
+        .tbl-page-btn:disabled {
+            background-color: #ffffff;
+            border-color: var(--border-color, #EAECF0);
+            color: #94A3B8;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        .tbl-page-btn.tbl-page-num-btn {
+            min-width: 38px;
+            height: 38px;
+            padding: 0 8px;
+        }
+
+        .tbl-page-ellipsis {
+            height: 38px;
+            min-width: 38px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color, #EAECF0);
+            background: #ffffff;
+            color: #98A2B3;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            padding: 0 8px;
+            box-sizing: border-box;
+        }
+
+        /* Other Roles Tab - 4 Standalone Cards Layout matching Image 1 */
+        .other-roles-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            align-items: stretch;
+        }
+
+        @@media (max-width: 1200px) {
+            .other-roles-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @@media (max-width: 640px) {
+            .other-roles-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .assignment-card {
+            background-color: #F8FAFC;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            min-height: 480px;
+        }
+
+        .assignment-card-banner {
+            background-color: var(--gray);
+            padding: 14px 20px;
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.2px;
+            display: flex;
+            align-items: center;
+        }
+
+        .assignment-card-banner .banner-title {
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 600;
+            margin: 0;
+        }
+
+        .assignment-card-body {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex: 1;
+        }
+
+        .assignment-label {
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #0F172A;
+            margin: 0;
+            display: block;
+        }
+
+        .assignment-select-wrap {
+            position: relative;
+            width: 100%;
+        }
+
+        .assignment-select-wrap .select-arrow-icon {
+            position: absolute;
+            right: 14px;
+            top: 14px;
+            color: #64748B;
+            pointer-events: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+        }
+
+        /* Select2 multi select pills matching Image exactly */
+        .select2-container-multi {
+            width: 100% !important;
+        }
+
+        .select2-container-multi .select2-choices {
+            min-height: 48px !important;
+            border: 1px solid #E2E8F0 !important;
+            border-radius: 8px !important;
+            background-color: #ffffff !important;
+            background-image: none !important;
+            box-shadow: none !important;
+            padding: 8px 36px 8px 8px !important;
+            display: flex !important;
+            flex-wrap: wrap !important;
+            align-items: center !important;
+            gap: 8px !important;
+            box-sizing: border-box !important;
+            transition: all 0.15s ease !important;
+        }
+
+        .select2-container-multi.select2-container-active .select2-choices {
+            border-color: var(--theme-color) !important;
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12) !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice {
+            background: #F1F4F9 !important;
+            border: none !important;
+            border-radius: 6px !important;
+            color: #334155 !important;
+            font-size: 13.5px !important;
+            font-weight: 600 !important;
+            padding: 6px 10px 6px 12px !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+            line-height: 1.3 !important;
+            position: relative !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice > div {
+            color: #334155 !important;
+            font-size: 13.5px !important;
+            font-weight: 600 !important;
+            line-height: 1.3 !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice .select2-search-choice-close {
+            position: static !important;
+            transform: none !important;
+            background: none !important;
+            width: 14px !important;
+            height: 14px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            text-decoration: none !important;
+            outline: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            cursor: pointer !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice .select2-search-choice-close::after {
+            content: "" !important;
+            width: 10px;
+            height: 10px;
+            display: inline-block;
+            background-color: #334155;
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+            transition: background-color 0.15s ease;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice .select2-search-choice-close:hover::after {
+            background-color: #0F172A;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-field {
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-field input {
+            font-size: 13.5px !important;
+            color: #0F172A !important;
+            padding: 4px 6px !important;
+            font-family: inherit !important;
+            border: none !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            outline: none !important;
+            height: auto !important;
+            min-height: 28px !important;
+        }
+
+        /* Select2 Dropdown Menu - matching Image 2 */
+        .select2-drop {
+            background: #ffffff !important;
+            border: 1px solid #CBD5E1 !important;
+            border-radius: 8px !important;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05) !important;
+            z-index: 99999 !important;
+            margin-top: 4px !important;
+            padding: 6px !important;
+        }
+
+        .select2-drop-active {
+            border: 1px solid var(--theme-color, #3B7DFD) !important;
+        }
+
+        .select2-results {
+            max-height: 240px !important;
+            padding: 2px !important;
+            margin: 0 !important;
+            scrollbar-width: thin;
+        }
+
+        .select2-results li {
+            margin-bottom: 2px !important;
+            list-style: none !important;
+        }
+
+        .select2-results .select2-result-label {
+            padding: 8px 12px !important;
+            font-size: 13.5px !important;
+            font-weight: 500 !important;
+            color: #1E293B !important;
+            border-radius: 6px !important;
+            cursor: pointer !important;
+            transition: all 0.12s ease !important;
+        }
+
+        .select2-results .select2-highlighted {
+            background: var(--theme-color, #3B7DFD) !important;
+            border-radius: 6px !important;
+        }
+
+        .select2-results .select2-highlighted .select2-result-label {
+            color: #ffffff !important;
+            background: transparent !important;
+            font-weight: 600 !important;
+        }
+
+        .select2-results .select2-no-results,
+        .select2-results .select2-searching {
+            padding: 10px 12px !important;
+            font-size: 13px !important;
+            color: #64748B !important;
+            font-style: italic !important;
+        }
+
+        /* Save Success Modal / SweetAlert Customization - Matching Image 2 */
+        .swal2-popup.custom-swal-popup {
+            border-radius: 16px !important;
+            padding: 36px 32px 32px 32px !important;
+            width: 440px !important;
+            max-width: 90vw !important;
+            position: relative !important;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04) !important;
+            background: #ffffff !important;
+            overflow: hidden !important;
+            box-sizing: border-box !important;
+        }
+
+        .custom-swal-popup .swal2-html-container {
+            overflow: hidden !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            box-sizing: border-box !important;
+        }
+
+        .save-success-popup {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            text-align: center;
+            overflow: hidden !important;
+            width: 100% !important;
+            box-sizing: border-box !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        .save-success-popup .popup-close-btn {
+            position: absolute;
+            top: -20px;
+            right: -16px;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            padding: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            outline: none;
+            color: #98A2B3;
+            transition: color 0.15s ease;
+            z-index: 10;
+        }
+
+        .save-success-popup .popup-close-btn:hover {
+            color: #475467;
+        }
+
+        .save-success-popup .popup-icon-wrap {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background-color: #D1FADF;
+            border: 8px solid #ECFDF3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 18px auto;
+            flex-shrink: 0;
+            box-sizing: content-box;
+        }
+
+        .save-success-popup .popup-title {
+            font-size: 20px;
+            font-weight: 700;
+            color: #101828;
+            margin: 0 0 8px 0;
+            line-height: 1.3;
+        }
+
+        .save-success-popup .popup-message {
+            font-size: 14px;
+            font-weight: 400;
+            color: #475467;
+            margin: 0;
+            line-height: 1.4;
+            white-space: normal;
+        }
+    </style>
+}
+
+<main class="role-features-container">
+    <!-- Top Header Bar -->
+    <div class="role-features-topbar">
+        <div class="page-breadcrumb">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+            <span class="bc-sep">&rsaquo;</span>
+            <a href="@Url.Action("Index", "Role")">Settings</a>
+            <span class="bc-sep">&rsaquo;</span>
+            <a href="@Url.Action("Index", "Role")">Role Management</a>
+            <span class="bc-sep">&rsaquo;</span>
+            <span class="bc-current">@(string.IsNullOrWhiteSpace(ViewBag.RoleDisplayName as string) ? (string.IsNullOrWhiteSpace(ViewBag.RoleName as string) ? "Select Features & Assign Permissions" : ViewBag.RoleName) : ViewBag.RoleDisplayName)</span>
+        </div>
+
+        <div class="role-features-top-actions">
+            <!-- Search Box -->
+            <div class="role-search-box">
+                <span class="role-search-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 20 20" fill="none">
+                        <path d="M17.5 17.5L13.875 13.875M15.8333 9.16667C15.8333 12.8486 12.8486 15.8333 9.16667 15.8333C5.48477 15.8333 2.5 12.8486 2.5 9.16667C2.5 5.48477 5.48477 2.5 9.16667 2.5C12.8486 2.5 15.8333 5.48477 15.8333 9.16667Z" stroke="#64748B" stroke-width="1.67" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <input type="text" id="txtFeatureSearch" class="role-search-input" placeholder="Search by feature, Controller..." autocomplete="off" />
+                <i class="fa fa-times-circle search-clear-btn" id="btnClearSearch" title="Clear search"></i>
+            </div>
+
+            <!-- Save Button -->
+            <button type="button" class="btn-save-features" id="btnSaveFeatures">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                    <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                    <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                <span>Save</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Navigation Tabs Card Container -->
+    <div class="tabs-card-container">
+        <ul class="role-features-tabs" role="tablist">
+            <li class="active"><a data-toggle="tab" href="#tabFeatures">Features</a></li>
+            <li><a data-toggle="tab" href="#tabOtherRoles">Other Roles</a></li>
+        </ul>
+    </div>
+
+    <!-- Tab Contents Container -->
+    <div class="tab-content" style="border:none; padding:0; background:transparent;">
+        <!-- Tab 1: Features Assignment Table -->
+        <div id="tabFeatures" class="tab-pane fade in active">
+            @if (Model != null && Model.Any())
+            {
+                <div class="features-main-card">
+                    <!-- Slate-Gray Banner Header -->
+                    <div class="features-card-banner">
+                        <span class="banner-title">Select Features & Assign Permission</span>
+                        <div class="banner-actions">
+                            <button type="button" class="btn-banner-action" id="btnExpandAll">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+                                <span>Expand All</span>
+                            </button>
+                            <button type="button" class="btn-banner-action" id="btnCollapseAll">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+                                <span>Collapse All</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Inner Card Body with padding -->
+                    <div class="features-card-body">
+                        <!-- Full Grid Table -->
+                        <div class="features-table-wrap">
+                            <table class="features-grid-table" id="featureTable">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 48%;">FEATURE NAME</th>
+                                        <th style="width: 22%;">CONTROLLER</th>
+                                        <th style="width: 20%;">ACTION</th>
+                                        <th style="width: 10%; text-align: center;" class="th-visible">
+                                            <label class="custom-checkbox-wrap" style="gap: 8px; display: inline-flex; align-items: center; justify-content: center;" title="Select/Deselect All Visible">
+                                                <input type="checkbox" id="chkVisibleAll" />
+                                                <span class="custom-checkbox-mark"></span>
+                                                <span style="font-size: 12px; text-transform: uppercase; font-weight: 700; color: #475467;">VISIBLE</span>
+                                            </label>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @{
+                                        var allFeatures = Model.OrderBy(f => f.DisplayOrder).ToList();
+                                        var groups = allFeatures
+                                            .GroupBy(f => string.IsNullOrEmpty(f.ControllerName) ? "(none)" : f.ControllerName)
+                                            .OrderBy(g => g.Min(f => f.DisplayOrder))
+                                            .ToList();
+                                        var groupIndex = 0;
+                                    }
+
+                                    @foreach (var group in groups)
+                                    {
+                                        groupIndex++;
+                                        var rawKey = group.Key;
+                                        var slug = Regex.Replace(rawKey, "[^a-zA-Z0-9]", "").ToLowerInvariant();
+                                        if (string.IsNullOrEmpty(slug)) { slug = "none"; }
+                                        var groupKey = slug + "-" + groupIndex;
+                                        var groupItems = group.ToList();
+
+                                        <tr class="group-header" data-group="@groupKey">
+                                            <td>
+                                                <div class="group-title-cell group-toggle" data-target="@groupKey">
+                                                    <span class="group-chevron-icon">&#8250;</span>
+                                                    <span class="group-name-text">@rawKey</span>
+                                                    <span class="group-count-pill">@groupItems.Count</span>
+                                                </div>
+                                            </td>
+                                            <td></td>
+                                            <td></td>
+                                            <td style="text-align: center;">
+                                                <label class="custom-checkbox-wrap" onclick="event.stopPropagation();" title="Select all in group">
+                                                    <input type="checkbox" class="group-select-all" data-group="@groupKey" />
+                                                    <span class="custom-checkbox-mark"></span>
+                                                </label>
+                                            </td>
+                                        </tr>
+
+                                        foreach (var feature in groupItems)
+                                        {
+                                            <tr class="group-child" data-group="@groupKey" data-featureid="@feature.IdentityFeatureId">
+                                                <td>
+                                                    <div class="child-name-cell">
+                                                        <span class="child-hook-icon"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="11" viewBox="0 0 10 11" fill="none">
+<path d="M1 1V2.03846C1 3.03893 1 3.53916 1.07266 3.95772C1.47265 6.26176 3.45328 8.06878 5.97868 8.43371C6.43745 8.5 7.40341 8.5 8.5 8.5" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M7.5 10C7.80342 9.70508 9 8.92014 9 8.5C9 8.07986 7.80342 7.29492 7.5 7" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg></span>
+                                                        <span class="feature-name child-name-text">@feature.FeatureName</span>
+                                                    </div>
+                                                </td>
+                                                <td><span class="child-meta-text">@feature.ControllerName</span></td>
+                                                <td><span class="child-meta-text">@feature.ActionName</span></td>
+                                                <td style="text-align: center;">
+                                                    <label class="custom-checkbox-wrap">
+                                                        <input type="checkbox" class="permission visible-check" data-featureid="@feature.IdentityFeatureId" @(feature.Visible ? "checked" : "") />
+                                                        <span class="custom-checkbox-mark"></span>
+                                                    </label>
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+
+                                    <tr id="noResultsRow" style="display: none;">
+                                        <td colspan="4" style="text-align: center; padding: 30px; color: #94A3B8; font-style: italic;">
+                                            No features match your search.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Pagination Footer -->
+                        <div class="features-card-footer" style="border-top: none; padding: 0;">
+                            <div class="pagination-left-info" id="paginationLeftInfo">
+                                Showing <strong>1 to 10</strong> of <strong>15 Groups</strong> (52 Features)
+                            </div>
+
+                            <div class="pagination-right-controls">
+                                <div class="groups-per-page-wrap">
+                                    <span>Rows per page:</span>
+                                    <div class="rows-select-container">
+                                        <select id="selPageSize" class="number-select">
+                                            <option value="9" selected>9</option>
+                                            <option value="15">15</option>
+                                            <option value="24">24</option>
+                                            <option value="50">50</option>
+                                            <option value="0">All</option>
+                                        </select>
+                                        <i class="fa fa-angle-down"></i>
+                                    </div>
+                                </div>
+
+                                <div class="pagination-btn-group" id="featurePagination"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="features-main-card" style="padding: 40px; text-align: center; color: #94A3B8;">
+                    <i class="fa fa-info-circle fa-2x" style="margin-bottom: 10px; display: block; color: var(--theme-color);"></i>
+                    No features available in the system.
+                </div>
+            }
+        </div>
+
+        <!-- Tab 2: Other Roles (Category, Projects, Ticket Type, Priority) -->
+        <div id="tabOtherRoles" class="tab-pane fade">
+            @{
+                var projList = ((IEnumerable<SelectListItem>)ViewBag.ProjectList ?? new List<SelectListItem>()).ToList();
+                var projIdToName = projList.ToDictionary(x => x.Value, x => x.Text ?? x.Value, StringComparer.OrdinalIgnoreCase);
+                var selectedProjIds = (string[])(ViewBag.SelectedProjectIds ?? new string[0]);
+                var selectedProjNames = selectedProjIds.Select(id => projIdToName.ContainsKey(id) ? projIdToName[id] : id).ToArray();
+                var selectedProjValueString = string.Join(",", selectedProjNames);
+                var projOptionsList = projList.Select(x => x.Text ?? x.Value).Distinct().ToList();
+            }
+            <div class="other-roles-grid">
+                <!-- Card 1: Category -->
+                <div class="assignment-card">
+                    <div class="assignment-card-banner">
+                        <span class="banner-title">Assign Category</span>
+                    </div>
+                    <div class="assignment-card-body">
+                        <label class="assignment-label">Category</label>
+                        <div class="assignment-select-wrap">
+                            @Html.Partial("_TagMultiSelect", new TagMultiSelectModel {
+                                InputName = "SelectedCategories",
+                                ValueString = string.Join(",", (string[])(ViewBag.SelectedCategoryIds ?? new string[0])),
+                                AvailableOptions = ((IEnumerable<SelectListItem>)ViewBag.CategoryList ?? new List<SelectListItem>()).Select(x => x.Value ?? x.Text),
+                                Placeholder = "Select categories..."
+                            }, new ViewDataDictionary { { "AllowCustomTags", false } })
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Card 2: Projects -->
+                <div class="assignment-card">
+                    <div class="assignment-card-banner">
+                        <span class="banner-title">Assign Project</span>
+                    </div>
+                    <div class="assignment-card-body">
+                        <label class="assignment-label">Projects</label>
+                        <div class="assignment-select-wrap">
+                            @Html.Partial("_TagMultiSelect", new TagMultiSelectModel {
+                                InputName = "SelectedProjects",
+                                ValueString = selectedProjValueString,
+                                AvailableOptions = projOptionsList,
+                                Placeholder = "Select projects..."
+                            }, new ViewDataDictionary { { "AllowCustomTags", false } })
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Card 3: Ticket Types -->
+                <div class="assignment-card">
+                    <div class="assignment-card-banner">
+                        <span class="banner-title">Assign Ticket Type</span>
+                    </div>
+                    <div class="assignment-card-body">
+                        <label class="assignment-label">Ticket Type</label>
+                        <div class="assignment-select-wrap">
+                            @Html.Partial("_TagMultiSelect", new TagMultiSelectModel {
+                                InputName = "SelectedTicketTypes",
+                                ValueString = string.Join(",", (string[])(ViewBag.SelectedTicketTypeIds ?? new string[0])),
+                                AvailableOptions = ((IEnumerable<SelectListItem>)ViewBag.TicketTypeList ?? new List<SelectListItem>()).Select(x => x.Value ?? x.Text),
+                                Placeholder = "Select ticket types..."
+                            }, new ViewDataDictionary { { "AllowCustomTags", false } })
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Card 4: Priorities -->
+                <div class="assignment-card">
+                    <div class="assignment-card-banner">
+                        <span class="banner-title">Assign Priorities</span>
+                    </div>
+                    <div class="assignment-card-body">
+                        <label class="assignment-label">Priority</label>
+                        <div class="assignment-select-wrap">
+                            @Html.Partial("_TagMultiSelect", new TagMultiSelectModel {
+                                InputName = "SelectedPriorities",
+                                ValueString = string.Join(",", (string[])(ViewBag.SelectedPriorityIds ?? new string[0])),
+                                AvailableOptions = ((IEnumerable<SelectListItem>)ViewBag.PriorityList ?? new List<SelectListItem>()).Select(x => x.Value ?? x.Text),
+                                Placeholder = "Select priorities..."
+                            }, new ViewDataDictionary { { "AllowCustomTags", false } })
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+@section Scripts {
+    @Styles.Render("~/content/select2")
+    @Scripts.Render("~/bundles/select2")
+    @Scripts.Render("~/bundles/select2_locale_" + CultureHelper.GetCurrentCulture())
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <script type="text/javascript">
+        $(document).ready(function () {
+            var currentPage = 1;
+            var expandedGroups = {};
+            var savedCategoryIds = @Html.Raw(Json.Encode(ViewBag.SelectedCategoryIds ?? new string[0]));
+            var savedProjectIds = @Html.Raw(Json.Encode(ViewBag.SelectedProjectIds ?? new string[0]));
+            var savedTicketTypeIds = @Html.Raw(Json.Encode(ViewBag.SelectedTicketTypeIds ?? new string[0]));
+            var savedPriorityIds = @Html.Raw(Json.Encode(ViewBag.SelectedPriorityIds ?? new string[0]));
+
+            function isGroupExpanded(grp) {
+                return !!expandedGroups[grp];
+            }
+
+            $("tr.group-child").hide();
+
+            function syncGroupCheckbox(grp) {
+                var $children = $("tr.group-child[data-group='" + grp + "'] .visible-check");
+                var total = $children.length;
+                var checkedCount = $children.filter(":checked").length;
+                $(".group-select-all[data-group='" + grp + "']").prop("checked", total > 0 && total === checkedCount);
+            }
+
+            $("tr.group-header").each(function () {
+                syncGroupCheckbox($(this).data("group"));
+            });
+
+            // Toggle single group on click
+            $(document).on("click", ".group-header", function (e) {
+                if ($(e.target).closest('.custom-checkbox-wrap').length) return;
+                var grp = $(this).data("group");
+                var willExpand = !isGroupExpanded(grp);
+                expandedGroups[grp] = willExpand;
+
+                var $children = $("tr.group-child[data-group='" + grp + "'].in-page");
+                if (willExpand) {
+                    $children.show();
+                    $(this).addClass("expanded");
+                } else {
+                    $children.hide();
+                    $(this).removeClass("expanded");
+                }
+            });
+
+            // Expand All
+            $("#btnExpandAll").click(function () {
+                $("tr.group-header.in-page").each(function () {
+                    var grp = $(this).data("group");
+                    expandedGroups[grp] = true;
+                    $(this).addClass("expanded");
+                });
+                $("tr.group-child.in-page").show();
+            });
+
+            // Collapse All
+            $("#btnCollapseAll").click(function () {
+                $("tr.group-header.in-page").each(function () {
+                    var grp = $(this).data("group");
+                    expandedGroups[grp] = false;
+                    $(this).removeClass("expanded");
+                });
+                $("tr.group-child.in-page").hide();
+            });
+
+            // Group Select All Checkbox
+            $(document).on("change", ".group-select-all", function () {
+                var grp = $(this).data("group");
+                var checked = $(this).prop("checked");
+                $("tr.group-child[data-group='" + grp + "'] .visible-check").prop("checked", checked);
+            });
+
+            // Single Checkbox Change
+            $(document).on("change", ".group-child .visible-check", function () {
+                var grp = $(this).closest(".group-child").data("group");
+                syncGroupCheckbox(grp);
+            });
+
+            // Select All Visible Checkbox in thead
+            $("#chkVisibleAll").change(function () {
+                var checked = $(this).prop("checked");
+                $(".visible-check").prop("checked", checked);
+                $(".group-select-all").prop("checked", checked);
+            });
+
+            function clearHighlights() {
+                $(".group-child").each(function () {
+                    $(this).find(".feature-name, td:nth-child(2) span, td:nth-child(3) span").each(function () {
+                        var $cell = $(this);
+                        if ($cell.find("mark.search-hit").length) {
+                            $cell.text($cell.text());
+                        }
+                    });
+                });
+            }
+
+            function highlight(text, term) {
+                if (!term) { return text; }
+                var idx = text.toLowerCase().indexOf(term.toLowerCase());
+                if (idx === -1) { return text; }
+                return text.substring(0, idx) +
+                    "<mark class='search-hit'>" + text.substring(idx, idx + term.length) + "</mark>" +
+                    text.substring(idx + term.length);
+            }
+
+            function buildPaginationControls(pageCount) {
+                var $pager = $("#featurePagination").empty();
+
+                var effectivePages = pageCount > 0 ? pageCount : 1;
+
+                var $prev = $('<button type="button" class="tbl-page-btn tbl-page-nav-btn">Previous</button>');
+                if (currentPage === 1 || effectivePages === 1) {
+                    $prev.prop("disabled", true).addClass("disabled");
+                } else {
+                    $prev.click(function () { currentPage--; renderPage(); });
+                }
+                $pager.append($prev);
+
+                function addPageBtn(p) {
+                    var $numBtn = $('<button type="button" class="tbl-page-btn tbl-page-num-btn">' + p + '</button>');
+                    if (p === currentPage) {
+                        $numBtn.addClass("active");
+                    }
+                    $numBtn.on("click", function () {
+                        currentPage = p;
+                        renderPage();
+                    });
+                    $pager.append($numBtn);
+                }
+
+                function addEllipsis() {
+                    $pager.append('<span class="tbl-page-ellipsis">...</span>');
+                }
+
+                if (effectivePages <= 7) {
+                    for (var i = 1; i <= effectivePages; i++) {
+                        addPageBtn(i);
+                    }
+                } else {
+                    addPageBtn(1);
+                    if (currentPage > 3) {
+                        addEllipsis();
+                    }
+                    var start = Math.max(2, currentPage - 1);
+                    var end = Math.min(effectivePages - 1, currentPage + 1);
+
+                    if (currentPage <= 3) {
+                        end = Math.min(effectivePages - 1, 3);
+                    }
+                    if (currentPage >= effectivePages - 2) {
+                        start = Math.max(2, effectivePages - 2);
+                    }
+
+                    for (var i = start; i <= end; i++) {
+                        addPageBtn(i);
+                    }
+
+                    if (currentPage < effectivePages - 2) {
+                        addEllipsis();
+                    }
+                    addPageBtn(effectivePages);
+                }
+
+                var $next = $('<button type="button" class="tbl-page-btn tbl-page-nav-btn">Next</button>');
+                if (currentPage === effectivePages || effectivePages === 1) {
+                    $next.prop("disabled", true).addClass("disabled");
+                } else {
+                    $next.click(function () { currentPage++; renderPage(); });
+                }
+                $pager.append($next);
+            }
+
+            function renderPage() {
+                var term = $.trim($("#txtFeatureSearch").val());
+                var termLower = term.toLowerCase();
+                $("#btnClearSearch").toggle(term.length > 0);
+
+                clearHighlights();
+
+                var pageSizeVal = parseInt($("#selPageSize").val(), 10);
+                if (!pageSizeVal || pageSizeVal <= 0) { pageSizeVal = 999999; }
+
+                var groupOrder = [];
+                var groupInfo = {};
+
+                $("tr.group-header").each(function () {
+                    var grp = $(this).data("group");
+                    var $rows = $("tr.group-child[data-group='" + grp + "']");
+                    var $matching = term
+                        ? $rows.filter(function () {
+                            var $row = $(this);
+                            var haystack = (
+                                $row.find(".feature-name").text() + " " +
+                                $row.find("td:nth-child(2)").text() + " " +
+                                $row.find("td:nth-child(3)").text()
+                            ).toLowerCase();
+                            return haystack.indexOf(termLower) !== -1;
+                        })
+                        : $rows;
+
+                    if ($matching.length > 0) {
+                        groupOrder.push(grp);
+                        groupInfo[grp] = { all: $rows, matching: $matching };
+                    }
+                });
+
+                var totalGroups = groupOrder.length;
+                var pageCount = Math.max(1, Math.ceil(totalGroups / pageSizeVal));
+                if (currentPage > pageCount) { currentPage = pageCount; }
+                if (currentPage < 1) { currentPage = 1; }
+
+                var start = (currentPage - 1) * pageSizeVal;
+                var end = start + pageSizeVal;
+                var pageGroups = groupOrder.slice(start, end);
+
+                $("tr.group-header").hide().removeClass("in-page");
+                $("tr.group-child").hide().removeClass("in-page");
+
+                var totalMatchingFeatures = 0;
+
+                pageGroups.forEach(function (grp) {
+                    var info = groupInfo[grp];
+                    var $header = $("tr.group-header[data-group='" + grp + "']").show().addClass("in-page");
+
+                    if (term) {
+                        info.matching.each(function () {
+                            var $row = $(this).addClass("in-page").show();
+                            $row.find(".feature-name").html(highlight($row.find(".feature-name").text(), term));
+                            $row.find("td:nth-child(2) span").html(highlight($row.find("td:nth-child(2) span").text(), term));
+                            $row.find("td:nth-child(3) span").html(highlight($row.find("td:nth-child(3) span").text(), term));
+                        });
+                        $header.addClass("expanded");
+                        totalMatchingFeatures += info.matching.length;
+                    } else {
+                        info.all.addClass("in-page");
+                        var expand = isGroupExpanded(grp);
+                        info.all.toggle(expand);
+                        $header.toggleClass("expanded", expand);
+                        totalMatchingFeatures += info.all.length;
+                    }
+                });
+
+                $("#noResultsRow").toggle(totalGroups === 0);
+
+                var showingFrom = totalGroups === 0 ? 0 : start + 1;
+                var showingTo = Math.min(end, totalGroups);
+                $("#paginationLeftInfo").html(
+                    totalGroups === 0
+                        ? "No features found"
+                        : "Showing <strong>" + showingFrom + " to " + showingTo + "</strong> of <strong>" + totalGroups + " Groups</strong> (" + totalMatchingFeatures + " Features)"
+                );
+
+                buildPaginationControls(pageCount);
+            }
+
+            $("#txtFeatureSearch").on("keyup input", function () {
+                currentPage = 1;
+                renderPage();
+            });
+
+            $("#btnClearSearch").click(function () {
+                $("#txtFeatureSearch").val("");
+                currentPage = 1;
+                renderPage();
+                $("#txtFeatureSearch").focus();
+            });
+
+            $("#selPageSize").change(function () {
+                currentPage = 1;
+                renderPage();
+            });
+
+            renderPage();
+
+            // Save Features & Permissions
+            $("#btnSaveFeatures").click(function () {
+                var $btn = $(this);
+                $btn.prop("disabled", true);
+
+                var features = [];
+                $("tr.group-child").each(function () {
+                    var featureId = $(this).data("featureid");
+                    var visible = $(this).find(".visible-check").prop("checked");
+                    var isAssigned = visible;
+
+                    features.push({
+                        IdentityFeatureId: featureId,
+                        FeatureName: $(this).find(".feature-name").text(),
+                        RoleId: isAssigned ? '@ViewBag.RoleId' : '',
+                        Visible: visible,
+                        CanAdd: false,
+                        CanEdit: false,
+                        CanDelete: false
+                    });
+                });
+
+                var projNameToIdMap = @Html.Raw(Json.Encode(((IEnumerable<SelectListItem>)ViewBag.ProjectList ?? new List<SelectListItem>()).ToDictionary(x => x.Text ?? x.Value, x => x.Value, StringComparer.OrdinalIgnoreCase)));
+
+                var getValList = function (id) {
+                    var val = $.trim($("#hidden_" + id).val() || "");
+                    if (!val) return [];
+                    return val.split(',').map(function (s) { return $.trim(s); }).filter(function (s) { return s.length > 0; });
+                };
+                var selectedCategoryIds = getValList("SelectedCategories");
+                var selProjNames = getValList("SelectedProjects");
+                var selectedProjectIds = selProjNames.map(function (name) { return projNameToIdMap[name] || name; });
+                var selectedProjectNames = selProjNames;
+                var selectedTicketTypeIds = getValList("SelectedTicketTypes");
+                var selectedPriorityIds = getValList("SelectedPriorities");
+
+                $.ajax({
+                    url: '@Url.Action("SaveRoleFeatures", "Role")',
+                    type: "POST",
+                    dataType: "json",
+                    data: {
+                        roleId: '@ViewBag.RoleId',
+                        featuresJson: JSON.stringify(features),
+                        selectedCategoryIds: selectedCategoryIds,
+                        selectedProjectIds: selectedProjectIds,
+                        selectedProjectNames: selectedProjectNames,
+                        selectedTicketTypeIds: selectedTicketTypeIds,
+                        selectedPriorityIds: selectedPriorityIds
+                    },
+                    traditional: true,
+                    success: function (result) {
+                        $btn.prop("disabled", false);
+                        if (result.success) {
+                            Swal.fire({
+                                html: '<div class="save-success-popup">' +
+                                    '<button type="button" class="popup-close-btn" onclick="Swal.close()">' +
+                                    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' +
+                                    '</button>' +
+                                    '<div class="popup-icon-wrap">' +
+                                    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="32" viewBox="0 0 40 32" fill="none"><path d="M37.6611 3.80059C38.4438 5.82566 37.3462 7.21213 35.2218 8.57785C33.5076 9.67979 31.3238 10.8736 29.0098 12.9145C26.7413 14.9152 24.5275 17.325 22.56 19.6969C20.6006 22.0591 18.9352 24.3234 17.7585 25.9999C16.9981 27.0833 15.9368 28.6993 15.9368 28.6993C15.1885 29.8834 13.8431 30.6 12.4004 30.582C10.9575 30.564 9.63215 29.8146 8.91618 28.6118C7.08602 25.5371 5.67375 24.3229 5.02467 23.8867C3.28789 22.7196 1.25 22.547 1.25 19.8272C1.25 17.6672 3.07397 15.9162 5.32395 15.9162C6.91247 15.9749 8.38897 16.5996 9.69719 17.4787C10.5334 18.0407 11.4193 18.7839 12.3407 19.7623C13.4221 18.2873 14.7253 16.5855 16.1861 14.8244C18.3076 12.2667 20.8118 9.52303 23.4972 7.15449C26.1371 4.82612 29.1893 2.64666 32.4244 1.49434C34.5339 0.742973 36.8784 1.77552 37.6611 3.80059Z" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'+
+                                    '</div>' +
+                                    '<h3 class="popup-title">Success!</h3>' +
+                                    '<p class="popup-message">Role featured saved successfully.</p>' +
+                                    '</div>',
+                                showConfirmButton: false,
+                                showCloseButton: false,
+                                timer: 1800,
+                                timerProgressBar: false,
+                                customClass: {
+                                    popup: 'custom-swal-popup'
+                                }
+                            }).then(function () {
+                                window.location.href = '@Url.Action("Index", "Role")';
+                            });
+                        } else {
+                            Swal.fire({
+                                icon: 'error',
+                                title: 'Save Failed',
+                                text: result.message || 'Something went wrong. Please try again.',
+                                confirmButtonColor: '#3B7DFD'
+                            });
+                        }
+                    },
+                    error: function (xhr) {
+                        $btn.prop("disabled", false);
+                        var errorMsg = 'An unexpected error occurred while saving role features.';
+                        try {
+                            var response = JSON.parse(xhr.responseText);
+                            errorMsg = response.message || errorMsg;
+                        } catch (e) {}
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Request Failed',
+                            text: errorMsg,
+                            confirmButtonColor: '#3B7DFD'
+                        });
+                    }
+                });
+            });
+
+            // Initialize Multi-Select Select2
+            $(".select2-multi").select2({
+                placeholder: "Select options",
+                width: "100%",
+                closeOnSelect: false,
+                allowClear: true
+            });
+
+            // Click chevron arrow to open dropdown
+            $(document).on("click", ".select-arrow-icon", function (e) {
+                e.stopPropagation();
+                var $sel = $(this).closest(".assignment-select-wrap").find(".select2-multi");
+                if ($sel.length) {
+                    $sel.select2("open");
+                }
+            });
+
+            // Pre-select saved values
+            $("#SelectedCategories").val(savedCategoryIds).trigger('change');
+            $("#SelectedProjects").val(savedProjectIds).trigger('change');
+            $("#SelectedTicketTypes").val(savedTicketTypeIds).trigger('change');
+            $("#SelectedPriorities").val(savedPriorityIds).trigger('change');
+        });
+    </script>
+}

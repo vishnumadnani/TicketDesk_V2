@@ -1,0 +1,621 @@
+@using TicketDesk.Localization.Views.UserAdministration
+@using PagedList.Mvc
+@using TicketDesk.Web.Identity.Model
+@model PagedList.IPagedList<TicketDesk.Web.Client.Models.UserAccountInfoViewModel>
+@{
+    var ajaxPagerOptions = new AjaxOptions()
+    {
+        HttpMethod = "GET",
+        UpdateTargetId = "userListBody",
+        OnBegin = "adminUsers.paging.beginChangePage",
+        OnSuccess = "adminUsers.completeChangeList",
+        OnFailure = "adminUsers.completeChangeList"
+    };
+    var allUsers = ViewBag.AllUsersList as List<TicketDeskUser> ?? new List<TicketDeskUser>();
+}
+@functions {
+    public static string GetInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name == "-") return "?";
+        var clean = name.Replace("_", " ").Trim();
+        if (string.IsNullOrWhiteSpace(clean)) return "?";
+        foreach (char c in clean)
+        {
+            if (char.IsLetterOrDigit(c))
+            {
+                return c.ToString().ToUpper();
+            }
+        }
+        return clean.Substring(0, 1).ToUpper();
+    }
+}
+
+<style>
+    .ticket-table-card {
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+    }
+
+    .ticket-table-container {
+        width: 100%;
+        overflow-x: auto;
+        overflow-y: auto;
+        max-height: 675px;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
+        scrollbar-color: #cbd5e1 transparent;
+    }
+
+    .ticket-table-container::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+
+    .ticket-table-container::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .ticket-table-container::-webkit-scrollbar-thumb {
+        background-color: #cbd5e1;
+        border-radius: 6px;
+    }
+
+    .ticket-table-container::-webkit-scrollbar-thumb:hover {
+        background-color: #94a3b8;
+    }
+
+    .kira-ticket-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        margin: 0;
+        font-size: 14px;
+        border: none !important;
+    }
+
+    .kira-ticket-table thead th {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 10 !important;
+        background-color: var(--gray) !important;
+        border-top: none !important;
+        border-left: none !important;
+        border-right: 1px solid rgba(255, 255, 255, 0.25) !important;
+        border-bottom: 1px solid var(--gray)!important;
+        color: #ffffff !important;
+        font-size: 12px !important;
+        font-weight: 600 !important;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 0 14px !important;
+        height: 44px !important;
+        line-height: 44px !important;
+        vertical-align: middle !important;
+        white-space: nowrap !important;
+        text-align: left;
+    }
+
+    .kira-ticket-table thead th:last-child {
+        border-right: none !important;
+    }
+
+    .kira-ticket-table thead th.text-center,
+    .kira-ticket-table tbody td.text-center {
+        text-align: center !important;
+    }
+
+    .kira-ticket-table tbody td {
+        border-top: none !important;
+        border-left: none !important;
+        border-right: 1px solid var(--border-color) !important;
+        border-bottom: 1px solid var(--border-color) !important;
+        padding: 6px 14px !important;
+        vertical-align: middle !important;
+        font-size: 14px !important;
+        color: #475569;
+        background-color: #ffffff;
+    }
+    .kira-ticket-table tbody tr:nth-child(odd) td {
+        background-color: #ffffff !important;
+    }
+
+    .kira-ticket-table tbody tr:hover td {
+        background-color: #f1f5f9 !important;
+    }
+
+    .kira-ticket-table tbody td:last-child {
+        border-right: none !important;
+    }
+
+    .ticket-id-link {
+        color: #3B7DFD !important;
+        font-weight: 500;
+        text-decoration: none !important;
+        font-size: 14px;
+        white-space: nowrap;
+    }
+
+    .ticket-id-link:hover {
+        text-decoration: underline !important;
+    }
+
+    .user-roles-cell {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+    }
+
+    .status-pill {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 4px 12px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        text-align: center;
+        white-space: nowrap;
+        margin: 0 auto;
+    }
+
+    .status-active {
+        background-color: #D1FAE5 !important;
+        color: #059669 !important;
+    }
+
+    .status-closed {
+        background-color: #FEE2E2 !important;
+        color: #DC2626 !important;
+    }
+
+    .status-open {
+        background-color: var(--light-gray) !important;
+        color: #475569 !important;
+    }
+
+    /* Avatar Initial */
+    .user-avatar-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        white-space: nowrap;
+    }
+
+    .user-avatar-initial {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 600;
+        background-color: rgba(148, 163, 184, 0.15);
+        color: var(--theme-color);
+    }
+
+    .user-avatar-name {
+        font-size: 14px;
+        color: #475569;
+    }
+
+    .btn-row-action {
+        width: 32px;
+        height: 32px;
+        border-radius: 6px;
+        border: 1px solid var(--border-color);
+        background: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748B;
+        text-decoration: none !important;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        padding: 0;
+    }
+
+    .btn-row-action:hover {
+        background-color: #F8FAFC;
+        border-color: #CBD5E1;
+        color: #0F172A;
+    }
+
+    .btn-row-action.btn-row-delete:hover {
+        background-color: #FEF2F2;
+        border-color: #FCA5A5;
+        color: #EF4444;
+    }
+
+    .btn-row-action.btn-row-delete:hover svg {
+        stroke: #EF4444;
+    }
+
+    /* Footer */
+    .table-card-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 18px;
+        background-color: #ffffff;
+        border-top: 1px solid var(--border-color);
+        font-size: 14px;
+        color: #64748b;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .table-card-footer .count-num {
+        font-weight: 500 !important;
+    }
+
+    .footer-right-pagination {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+
+    .rows-per-page-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .rows-select-container {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .rows-select-container select,
+    .rows-select-container .number-select {
+        appearance: none !important;
+        -webkit-appearance: none !important;
+        -moz-appearance: none !important;
+        background-color: #ffffff !important;
+        border: 1px solid var(--border-color) !important;
+        border-radius: 8px !important;
+        padding: 0 28px 0 12px !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        color: #0f172a !important;
+        height: 36px !important;
+        min-width: 68px !important;
+        cursor: pointer !important;
+        outline: none !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+        transition: all 0.15s ease-in-out !important;
+        line-height: normal !important;
+        display: inline-flex !important;
+        align-items: center !important;
+    }
+
+    .rows-select-container select:hover,
+    .rows-select-container .number-select:hover {
+        background-color: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+
+    .rows-select-container select:focus,
+    .rows-select-container .number-select:focus {
+        border-color: #3B7DFD !important;
+        box-shadow: 0 0 0 2px rgba(59, 125, 253, 0.15) !important;
+    }
+
+    .rows-select-container .fa-angle-down {
+        position: absolute;
+        right: 10px;
+        color: #64748b;
+        font-size: 13px;
+        font-weight: 600;
+        pointer-events: none;
+        transition: transform 0.2s ease;
+        display: inline-block;
+    }
+
+    .rows-select-container:focus-within .fa-angle-down,
+    .rows-select-container.open .fa-angle-down {
+        transform: rotate(180deg);
+    }
+
+    .pagination {
+        margin: 0;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px;
+        list-style: none;
+        padding: 0;
+    }
+
+    .pagination > li {
+        display: inline-flex !important;
+        margin: 0;
+        padding: 0;
+        order: 2 !important;
+    }
+
+    .pagination > li.PagedList-skipToFirst {
+        order: 1 !important;
+    }
+
+    .pagination > li.PagedList-skipToPrevious {
+        order: 1 !important;
+    }
+
+    .pagination > li.PagedList-skipToLast {
+        order: 10 !important;
+    }
+
+    .pagination > li.PagedList-skipToNext {
+        order: 20 !important;
+    }
+
+    .pagination > li > a,
+    .pagination > li > span,
+    .pagination.pagination-sm > li > a,
+    .pagination.pagination-sm > li > span {
+        border-radius: 8px !important;
+        border: 1px solid var(--border-color) !important;
+        color: #334155 !important;
+        background: #ffffff !important;
+        height: 38px !important;
+        min-width: 38px !important;
+        padding: 0 14px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        text-decoration: none !important;
+        line-height: normal !important;
+        box-shadow: none !important;
+        transition: all 0.15s ease-in-out;
+    }
+
+    .pagination > li > a:hover,
+    .pagination.pagination-sm > li > a:hover {
+        background-color: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+
+    .pagination > .active > a,
+    .pagination > .active > span,
+    .pagination > .active > a:hover,
+    .pagination > .active > span:hover,
+    .pagination > .active > a:focus,
+    .pagination > .active > span:focus,
+    .pagination.pagination-sm > .active > a,
+    .pagination.pagination-sm > .active > span {
+        background-color: #3B7DFD !important;
+        border-color: #3B7DFD !important;
+        color: #ffffff !important;
+        font-weight: 600 !important;
+        box-shadow: 0 1px 2px rgba(79, 70, 229, 0.2) !important;
+    }
+
+    .pagination > .disabled > a,
+    .pagination > .disabled > span,
+    .pagination > .disabled > a:hover,
+    .pagination > .disabled > span:hover,
+    .pagination > .disabled > a:focus,
+    .pagination > .disabled > span:focus,
+    .pagination.pagination-sm > .disabled > a,
+    .pagination.pagination-sm > .disabled > span {
+        background-color: #ffffff !important;
+        border-color: var(--border-color) !important;
+        color: var(--gray) !important;
+        cursor: not-allowed !important;
+        opacity: 0.6 !important;
+    }
+</style>
+
+<div class="ticket-table-card">
+    <div class="ticket-table-container">
+        <table class="kira-ticket-table">
+            <thead>
+                <tr>
+                    <th style="width: 11%;">USER</th>
+                    <th style="width: 11%;">DESIGNATION</th>
+                    <th style="width: 13%;">EMAIL</th>
+                    <th style="width: 27%;">ROLES</th>
+                    <th class="text-center" style="width: 7%;">STATUS</th>
+                    <th style="width: 7%;">HEAD</th>
+                    <th style="width: 7%;">HOD</th>
+                    <th class="text-center" style="width: 9%;">RESET PASSWORD</th>
+                    <th class="text-center" style="width: 8%;">ACTIONS</th>
+                </tr>
+            </thead>
+            <tbody id="userTableBody">
+                @if (Model != null && Model.Any())
+                {
+                    foreach (var account in Model)
+                    {
+                        var headUser = allUsers.FirstOrDefault(u => u.Id == account.User.HeadUserId);
+                        var hodUser = allUsers.FirstOrDefault(u => u.Id == account.User.HodUserId);
+                        var headName = headUser != null ? (!string.IsNullOrWhiteSpace(headUser.DisplayName) ? headUser.DisplayName : headUser.UserName) : "-";
+                        var hodName = hodUser != null ? (!string.IsNullOrWhiteSpace(hodUser.DisplayName) ? hodUser.DisplayName : hodUser.UserName) : "-";
+                        var headInitial = GetInitials(headName);
+                        var hodInitial = GetInitials(hodName);
+
+                        <tr class="user-row">
+                            <td>
+                                <span class="user-avatar-name" style="font-weight: 500; color: #1E293B;">
+                                    @(string.IsNullOrWhiteSpace(account.User.DisplayName) ? account.User.UserName : account.User.DisplayName)
+                                </span>
+                            </td>
+                            <td>
+                                <span class="user-avatar-name" style="font-weight: 500; color: #475569;">
+                                    @(string.IsNullOrWhiteSpace(account.User.DesignationName) ? "-" : account.User.DesignationName)
+                                </span>
+                            </td>
+                            <td>
+                                <span class="user-avatar-name">@account.User.Email</span>
+                            </td>
+                            <td>
+                                <div class="user-roles-cell">
+                                    @foreach (var role in account.GetRoleNames(ViewBag.AllRolesList))
+                                    {
+                                        <span class="status-pill status-open" style="font-size: 12px; padding: 5px 8px; margin: 1px 0; text-transform: uppercase;">@role</span>
+                                    }
+                                </div>
+                            </td>
+                            <td class="text-center">
+                                @if (account.IsLocked || account.IsDisabled)
+                                {
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Locked" style="display: inline-block; vertical-align: middle;">
+                                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                                        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                                        <line x1="12" y1="16" x2="12" y2="17.5"></line>
+                                    </svg>
+                                }
+                                else
+                                {
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" title="Active" style="display: inline-block; vertical-align: middle;">
+                                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                                        <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+                                        <line x1="12" y1="16" x2="12" y2="17.5"></line>
+                                    </svg>
+                                }
+                            </td>
+                            <td>
+                                @if (headName != "-")
+                                {
+                                    <div class="user-avatar-pill">
+                                        <span class="user-avatar-initial">@headInitial</span>
+                                        <span class="user-avatar-name">@headName</span>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="user-avatar-name">-</span>
+                                }
+                            </td>
+                            <td>
+                                @if (hodName != "-")
+                                {
+                                    <div class="user-avatar-pill">
+                                        <span class="user-avatar-initial">@hodInitial</span>
+                                        <span class="user-avatar-name">@hodName</span>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="user-avatar-name">-</span>
+                                }
+                            </td>
+                            <td class="text-center">
+                                <button type="button" class="btn btn-sm" style="border-radius: 6px; padding: 6px 14px; font-weight: 600; font-size: 13px;" onclick="ResetUserPassword(event, '@account.User.Id')">Reset</button>
+                            </td>
+                            <td class="text-center">
+                                <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                    <button type="button" class="btn-row-action btn-row-edit" onclick="openEditUserModal(event, '@account.User.Id')" title="Edit">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="13" viewBox="0 0 14 13" fill="none">
+                                            <path d="M12.7083 12.1548H8.125M0.625 12.1548L4.16667 11.3215L11.9107 3.57742C12.2362 3.25197 12.2362 2.72434 11.9107 2.3989L10.3809 0.869081C10.0555 0.54364 9.52783 0.54364 9.20242 0.869081L1.45833 8.61316L0.625 12.1548Z" stroke="#475569" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                                        </svg>
+                                    </button>
+                                    <button type="button" class="btn-row-action btn-row-delete" onclick="DeleteUser(event, '@account.User.Id', '@account.User.DisplayName')" title="Delete">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="14" viewBox="0 0 13 14" fill="none">
+                                            <path d="M2.08333 3.125L2.78429 11.1861C2.85918 12.0473 3.58018 12.7083 4.44469 12.7083H8.472C9.3365 12.7083 10.0575 12.0473 10.1323 11.1861L10.8333 3.125M4.58333 2.91667V2.29167C4.58333 1.37119 5.3295 0.625 6.25 0.625H6.66667C7.58717 0.625 8.33333 1.37119 8.33333 2.29167V2.91667M0.625 3.125H12.2917" stroke="#475569" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                                        </svg>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    <tr>
+                        <td colspan="8" style="text-align: center; padding: 36px 20px; color: #94A3B8;">
+                            No user accounts found.
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model != null)
+    {
+        var firstItem = Model.TotalItemCount > 0 ? Model.FirstItemOnPage : 0;
+        var lastItem = Model.TotalItemCount > 0 ? Model.LastItemOnPage : 0;
+
+        <div class="table-card-footer">
+            <div>
+                Showing <span class="count-num">@firstItem</span> to <span class="count-num">@lastItem</span> of <span class="count-num">@Model.TotalItemCount</span> user accounts
+            </div>
+            <div class="footer-right-pagination">
+                <div class="rows-per-page-wrap">
+                    <span>Rows per page:</span>
+                    <div class="rows-select-container">
+                        <select class="number-select" id="userPageSizeSelect" onchange="changeUserPageSize(this.value)">
+                            <option value="10" @(Model.PageSize == 10 ? "selected" : "")>10</option>
+                            <option value="14" @(Model.PageSize == 14 ? "selected" : "")>14</option>
+                            <option value="25" @(Model.PageSize == 25 ? "selected" : "")>25</option>
+                            <option value="50" @(Model.PageSize == 50 ? "selected" : "")>50</option>
+                            <option value="100" @(Model.PageSize == 100 ? "selected" : "")>100</option>
+                        </select>
+                        <i class="fa fa-angle-down"></i>
+                    </div>
+                </div>
+                <div class="user-pagination-wrapper">
+                    @Html.PagedListPager(
+                        Model, 
+                        page => Url.Action("PageList", new { page, pageSize = Model.PageSize, search = ViewBag.SearchQuery }), 
+                        PagedListRenderOptions.EnableUnobtrusiveAjaxReplacing(
+                            new PagedListRenderOptions
+                            {
+                                LinkToPreviousPageFormat = "Previous",
+                                LinkToNextPageFormat = "Next",
+                                DisplayLinkToFirstPage = PagedListDisplayMode.IfNeeded,
+                                LinkToFirstPageFormat = "1",
+                                DisplayLinkToLastPage = PagedListDisplayMode.IfNeeded,
+                                LinkToLastPageFormat = Model.PageCount.ToString(),
+                                DisplayLinkToPreviousPage = PagedListDisplayMode.Always,
+                                DisplayLinkToNextPage = PagedListDisplayMode.Always,
+                                DisplayEllipsesWhenNotShowingAllPageNumbers = true,
+                                EllipsesFormat = "...",
+                                MaximumPageNumbersToDisplay = 2
+                            },
+                            ajaxPagerOptions
+                        )
+                    )
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<script type="text/javascript">
+    window.changeUserPageSize = function (size) {
+        if (window.adminUsers && window.adminUsers.paging) {
+            window.adminUsers.paging.beginChangePage();
+        }
+        $.ajax({
+            url: '@Url.Action("PageList", "UserAdministration")',
+            type: 'GET',
+            data: { page: 1, pageSize: size, search: ($('#userFilterInput').val() || '').trim() },
+            success: function (data) {
+                $('#userListBody').html(data);
+                if (window.adminUsers && window.adminUsers.completeChangeList) {
+                    window.adminUsers.completeChangeList();
+                }
+            },
+            error: function () {
+                if (window.adminUsers && window.adminUsers.completeChangeList) {
+                    window.adminUsers.completeChangeList();
+                }
+            }
+        });
+    };
+
+</script>

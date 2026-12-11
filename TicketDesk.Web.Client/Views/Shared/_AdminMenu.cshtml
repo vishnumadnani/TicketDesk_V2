@@ -1,0 +1,39 @@
+@*
+    TicketDesk - Attribution notice
+    Contributor(s):
+
+         Stephen Redd (https://github.com/stephenredd)
+
+    This file is distributed under the terms of the Microsoft Public
+    License (Ms-PL). See http://opensource.org/licenses/MS-PL
+    for the complete terms of use.
+
+    For any distribution that contains code from this file, this notice of
+    attribution must remain intact, and a copy of the license must be
+    provided to the recipient.
+*@
+@using TicketDesk.Localization.Views.Shared
+
+
+<style>
+    .setting-btn {
+        border-radius: 8px;
+        padding: 8px 50px;
+    }
+</style>
+
+<div class="form-group">
+
+    <div class="input-group input-group-sm">
+        <span class="dropdown admin-dropdown-container">
+            <button type="button" class="btn btn-default btn-sm setting-btn" id="dropdownAdminMenu">
+                <i class="fa fa-gears"></i>
+                <span class="hidden-sm hidden-xs">@_Layout.Settings</span>
+                <span class="caret"></span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-right" role="menu">
+                @Html.Partial("_AdminMenuItems")
+            </ul>
+        </span>
+    </div>
+</div>

@@ -1,0 +1,223 @@
+@using System.Configuration
+@using TicketDesk.Localization.Views.TicketActivity
+@model TicketDesk.Domain.Model.Ticket
+
+<style>
+    .modify-attachments-wrapper {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        width: 100%;
+    }
+    .upload-attachment-header-label {
+        font-size: 14px;
+        font-weight: 600;
+        color: #0F172A;
+        margin: 0 0 8px 0;
+    }
+    .custom-dropzone-box {
+        border: 1.5px solid #E2E8F0 !important;
+        border-radius: 12px !important;
+        background: #FFFFFF !important;
+        padding: 26px 16px !important;
+        text-align: center !important;
+        cursor: pointer !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 12px !important;
+        transition: all 0.15s ease-in-out !important;
+        min-height: 120px !important;
+        box-sizing: border-box !important;
+    }
+    .custom-dropzone-box:hover {
+        border-color: #3B82F6 !important;
+        background: #F8FAFC !important;
+    }
+    .custom-cloud-icon-wrap {
+        width: 44px !important;
+        height: 44px !important;
+        border-radius: 10px !important;
+        border: 1px solid #E2E8F0 !important;
+        background: #FFFFFF !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+        flex-shrink: 0 !important;
+    }
+    .custom-upload-text {
+        font-size: 13.5px !important;
+        color: #64748B !important;
+        font-weight: 400 !important;
+        line-height: 1.4 !important;
+    }
+    .custom-upload-text .upload-blue-link {
+        color: #3B82F6 !important;
+        font-weight: 600 !important;
+        cursor: pointer !important;
+    }
+    .custom-upload-text .upload-blue-link:hover {
+        text-decoration: underline !important;
+    }
+
+    /* Previews Container - Only displays when items exist */
+    #dz-preview {
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+        margin-top: 12px;
+    }
+    #dz-preview:not(:empty) {
+        display: flex !important;
+    }
+
+    /* Hide standard Dropzone elements if injected */
+    #dz-preview .dz-image,
+    #dz-preview .dz-success-mark,
+    #dz-preview .dz-error-mark,
+    #dz-preview a.dz-remove:not(.btn-remove-attachment),
+    #dz-preview .dz-details,
+    #dz-preview .dz-progress {
+        display: none !important;
+    }
+
+    /* File preview card exact match to Image 2 */
+    .custom-file-preview-card,
+    #dz-preview .dz-preview {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        width: 100% !important;
+        min-height: 56px !important;
+        height: auto !important;
+        margin: 0 !important;
+        border: 1px solid #EAECF0 !important;
+        border-radius: 12px !important;
+        background: #FFFFFF !important;
+        padding: 12px 16px !important;
+        box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
+        position: relative !important;
+        box-sizing: border-box !important;
+    }
+    .file-card-left {
+        display: flex !important;
+        align-items: center !important;
+        gap: 12px !important;
+        min-width: 0 !important;
+        flex: 1 1 auto !important;
+    }
+    .file-card-icon {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        flex-shrink: 0 !important;
+        color: #344054 !important;
+    }
+    .file-card-info {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 2px !important;
+        min-width: 0 !important;
+        text-align: left !important;
+    }
+    .file-card-name,
+    #dz-preview [data-dz-name] {
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        color: #101828 !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        max-width: 380px !important;
+        line-height: 1.4 !important;
+        margin: 0 !important;
+        display: block !important;
+    }
+    .file-card-size,
+    #dz-preview [data-dz-size],
+    #dz-preview [data-dz-size] strong,
+    #dz-preview [data-dz-size] span {
+        font-size: 12px !important;
+        color: #98A2B3 !important;
+        font-weight: 400 !important;
+        line-height: 1.4 !important;
+        margin: 0 !important;
+        display: inline-block !important;
+    }
+    .file-card-right {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: flex-end !important;
+        flex-shrink: 0 !important;
+    }
+    .btn-remove-attachment {
+        background: transparent !important;
+        border: none !important;
+        padding: 4px !important;
+        cursor: pointer !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        color: #EF4444 !important;
+        transition: transform 0.15s ease, opacity 0.15s ease !important;
+        line-height: 1 !important;
+        outline: none !important;
+        box-shadow: none !important;
+    }
+    .btn-remove-attachment:hover {
+        transform: scale(1.1) !important;
+        opacity: 0.85 !important;
+    }
+    .btn-remove-attachment svg {
+        stroke: #EF4444 !important;
+    }
+</style>
+
+<div class="modify-attachments-wrapper">
+    <input type="hidden" name="deleteFiles" />
+    <input type="hidden" name="tempId" value="@ViewBag.TempId" />
+
+    <div class="activity-form-group">
+        <label class="upload-attachment-header-label">Upload Attachment</label>
+
+        @{
+            var demoMode = ConfigurationManager.AppSettings["ticketdesk:DemoModeEnabled"] ?? "false";
+            if (demoMode.Equals("true", StringComparison.InvariantCultureIgnoreCase))
+            {
+                <div class="alert alert-warning">
+                    @Html.Raw(Strings.Attachment_Demo_Alert)
+                </div>
+            }
+            else
+            {
+                <div class="custom-dropzone-box" id="attachmentsDropZone">
+                    <div class="dz-message" style="margin:0; padding:0; display:flex; flex-direction:column; align-items:center; gap:12px; width:100%;">
+                        <div class="custom-cloud-icon-wrap">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#475467" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
+                                <path d="M12 12v9"></path>
+                                <path d="m16 16-4-4-4 4"></path>
+                            </svg>
+                        </div>
+                        <div class="custom-upload-text">
+                            <span class="upload-blue-link">Click to upload</span> or drag and drop
+                        </div>
+                    </div>
+                </div>
+                <div id="dz-preview"></div>
+            }
+        }
+    </div>
+</div>
+
+<script type="text/javascript">
+    $(function () {
+        if (window.ticketFileUploader && window.tdConfig && window.tdConfig.uploaderConfig) {
+            window.ticketFileUploader.activate(window.tdConfig.uploaderConfig);
+        }
+    });
+</script>

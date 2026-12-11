@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Date Picker Menu - Dual Month Range Picker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- Common Date Picker CSS -->
+  <link rel="stylesheet" href="css/date-picker.css">
+
+</head>
+<body>
+
+
+
+  <!-- Title Label -->
+  <div class="page-title">Date picker menu</div>
+
+  <!-- Input Wrapper Container -->
+  <div id="dateInputWrapper"></div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast">
+    <div class="toast-icon">
+      <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+    </div>
+    <span id="toastMessage"></span>
+  </div>
+
+  <!-- Common Reusable Date Picker JS -->
+  <script src="js/date-picker.js"></script>
+  <script>
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      const m = document.getElementById('toastMessage');
+      if (!t || !m) return;
+      m.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 3000);
+    }
+
+    // Initialize Common DualDatePicker Component
+    const picker = new DualDatePicker('#dateInputWrapper', {
+      startDate: new Date(2026, 0, 6),
+      endDate: new Date(2026, 0, 13),
+      onApply: (start, end, formattedStr) => {
+        showToast('Applied: ' + formattedStr);
+      },
+      onCancel: () => {
+        showToast('Selection cancelled');
+      }
+    });
+  </script>
+</body>
+</html>

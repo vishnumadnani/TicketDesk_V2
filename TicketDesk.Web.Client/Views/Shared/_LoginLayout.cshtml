@@ -1,0 +1,185 @@
+@{
+    Layout = null;
+}
+@using TicketDesk.Localization.Views.Shared
+@using TicketDesk.Web.Identity
+@using Microsoft.AspNet.Identity
+@{ var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+    var currentUserId = User.Identity.IsAuthenticated ? User.Identity.GetUserId() : null; }
+@{ bool showAdminMenu =
+               currentUserId != null &&
+               (
+                   tdAccountManager.HasPermission(currentUserId, "Role", "Index", true) ||
+                   tdAccountManager.HasPermission(currentUserId, "UserAdministration", "Index", true) ||
+                   tdAccountManager.HasPermission(currentUserId, "ProjectSettings", "Index", true) ||
+                   tdAccountManager.HasPermission(currentUserId, "ApplicationSettings", "Index", true)
+               ); }
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="msapplication-config" content="none" />
+    <title>
+        @RenderSection("title", required: false)
+    </title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet">
+    @Styles.Render("~/content/styles")
+    @Scripts.Render("~/bundles/modernizr")
+    
+   <style>
+       html, body {
+           background: #ffffff;
+           margin: 0;
+           padding: 0;
+       }
+       footer.footer {
+           display: none;
+       }
+       .body-content {
+           padding-left: 0px;
+           padding-right: 0px;
+           margin: 0;
+           width: 100%;
+           max-width: 100%;
+       }
+       .body-content > footer {
+           border-top: none;
+           height: 0;
+       }
+   </style>
+
+</head>
+<body>
+    <!--<nav id="mainNav" class="navbar navbar-default " role="navigation">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#main-menu-collapse">
+                <span class="sr-only">@_Layout.Toggle</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <div class="pull-right" style="margin: 0 5px;">
+                @if (currentUserId != null && tdAccountManager.HasPermission(currentUserId, "ticketcenter", "index", true))
+                {
+    <a href="@Url.Action("Index", "TicketCenter", new {area = ""})"
+       data-toggle="tooltip"
+       data-placement="bottom"
+       title="@_Layout.TicketCenter"
+       class="@Html.IsActiveRoute("Index", "TicketCenter") btn btn-default navbar-btn hidden-sm hidden-md hidden-lg"><i class="fa fa-ticket"></i></a>}
+                @if (currentUserId != null && tdAccountManager.HasPermission(currentUserId, "ticket", "new", true))
+                {
+    <a href="@Url.Action("New", "Ticket", new {area = ""})"
+       data-toggle="tooltip"
+       data-placement="bottom"
+       title="@_Layout.NewTicket"
+       class="@Html.IsActiveRoute("New", "Ticket") btn btn-default navbar-btn hidden-sm hidden-md hidden-lg "><i class="fa fa-plus"></i></a>}
+            </div>
+            @Html.ActionLink(" ", "Index", "Home", new { area = "" }, new { @class = "navbar-brand" })
+        </div>
+        <div>
+            <div id="main-menu-collapse" class="collapse navbar-collapse">
+                <ul class="nav navbar-nav">
+                    
+                    <li role="separator" class="nav-divider"></li>
+                </ul>
+                <ul class="nav navbar-nav navbar-right" style="margin-right: 5px;">
+                    <li class="dropdown hidden-sm hidden-md hidden-lg" style="padding: 10px 15px;">
+                        
+                    </li>
+                    
+
+                    <li class="dropdown hidden-sm hidden-md hidden-lg">
+
+                        <a href="#" class="dropdown-toggle" data-toggle="dropdown">
+                            <i class="fa fa-gears"></i>
+                            <span class=""></span>
+                            <span class="caret"></span>
+                        </a>
+
+
+                        <ul class="dropdown-menu" role="menu">
+                            
+                        </ul>
+
+                    </li>
+                    
+                </ul>
+            </div>
+        </div>
+
+        <div class="container-fluid navbar-default custom-nav-bar" style="border-top: 1px solid #e7e7e7; padding: 7px; background: white;">
+            <div class="row">
+                <div class="col-md-6 col-xs-12 col-sm-6 text-left">
+                    
+                </div>
+                <div class="col-md-6 col-xs-12 col-sm-6 text-right form-inline">
+                    <div class="form-group hidden-xs">
+                        
+                    </div>
+                </div>
+            </div>-->
+
+            @*<div class="form form-inline pull-left-xs pull-right-sm">
+                    @{ Html.RenderAction("ProjectMenu", "Navigation"); }
+
+                    @if (showAdminMenu)
+                    {
+                        <span class="hidden-xs">
+                            @Html.Partial("_AdminMenu")
+                        </span>
+                    }
+
+                    <div class="form-group hidden-xs">
+                        @Html.Partial("_QuickSearch")
+                    </div>
+                </div>*@
+        <!--</div>
+
+    </nav>-->
+    <div class="body-content">
+        @RenderBody()
+
+        <footer class="footer">
+            <img src="~/Content/Images/kira-family.png" />
+            @*<div class="container">
+                <p class="mb-0">
+                    © @DateTime.Now.Year <strong>Kira Diam Pvt Ltd</strong>
+                    <span class="divider">|</span>
+                    <a href="#">Ticket Desk</a>
+                    <span class="divider">|</span>
+                    All Rights Reserved.
+                </p>
+            </div>*@
+        </footer>
+    </div>
+
+    <script type="text/javascript">
+        window.currentCulture = '@CultureHelper.GetCurrentCulture()';
+    </script>
+    @Scripts.Render("~/bundles/common")
+    @Scripts.Render("~/bundles/common_locale_" + CultureHelper.GetCurrentCulture())
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sweetalert2/11.10.6/sweetalert2.all.min.js"></script>
+    <script type="text/javascript">
+    Globalize.culture(window.currentCulture);
+
+        //Fix to decimal separator validation
+        var _number = $.validator.methods.number;
+        $.validator.methods.number = function (value, element) {
+            return _number.call(this, Globalize.parseFloat(value), element);
+        };
+        var _range = $.validator.methods.range;
+        $.validator.methods.range = function (value, element, param) {
+            return _range.call(this, Globalize.parseFloat(value), element, param);
+        };</script>
+    @RenderSection("scripts", required: false)
+
+    <script type="text/javascript">
+    $(document).ready(function () {
+            $('[data-toggle="tooltip"]').tooltip();
+        });</script>
+</body>
+</html>

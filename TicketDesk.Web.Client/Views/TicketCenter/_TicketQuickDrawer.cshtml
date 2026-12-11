@@ -1,0 +1,348 @@
+@using TicketDesk.Domain.Model
+@using TicketDesk.Web.Client.Models
+@model Ticket
+@{
+    var isOverdue = Model.IsOverDue || Model.RemaningDays < 0;
+    var ownerInfo = Model.GetOwnerInfo();
+    var ownerName = (ownerInfo != null && !string.IsNullOrWhiteSpace(ownerInfo.DisplayName)) ? ownerInfo.DisplayName : "-";
+    var assignedInfo = Model.GetAssignedToInfo();
+    var assignedName = (assignedInfo != null && !string.IsNullOrWhiteSpace(assignedInfo.DisplayName)) ? assignedInfo.DisplayName : "-";
+    var createdByInfo = Model.GetCreatedByInfo();
+    var createdByName = (createdByInfo != null && !string.IsNullOrWhiteSpace(createdByInfo.DisplayName)) ? createdByInfo.DisplayName : "-";
+    var lastUpdateInfo = Model.GetLastUpdatedByInfo();
+    var lastUpdateName = (lastUpdateInfo != null && !string.IsNullOrWhiteSpace(lastUpdateInfo.DisplayName)) ? lastUpdateInfo.DisplayName : "-";
+
+    string projectName = Model.Project != null ? Model.Project.ProjectName : (!string.IsNullOrEmpty(Model.ProjectName) ? Model.ProjectName : "-");
+    string projectColor = Model.Project != null && !string.IsNullOrEmpty(Model.Project.ProjectColor) ? Model.Project.ProjectColor : "#454899";
+    string moduleName = ViewBag.ModuleName as string ?? "-";
+    var events = Model.TicketEvents != null ? Model.TicketEvents.OrderByDescending(e => e.EventDate).ToList() : new List<TicketEvent>();
+
+    bool canSeeApproxDate = User.CanSeeApproxDate();
+}
+
+<div class="td-drawer-header">
+    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;">
+        <div style="flex: 1;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                <span style="font-size: 19px; font-weight: 800; color: #3b3263; font-family: monospace;">#@Model.TicketId</span>
+                
+                @{
+                    bool isLiveTask = (Model.IsLive && Model.TargetDate.HasValue) || (string.Equals(ViewBag.FromList as string, "livetickets", StringComparison.OrdinalIgnoreCase) && Model.TargetDate.HasValue);
+                    string statusStr = Model.TicketStatus.ToString();
+                    string statusBg = "#f1f5f9"; string statusFg = "#333333";
+                    if (isLiveTask) { statusBg = "#ede9fe"; statusFg = "#6d28d9"; statusStr = "Live"; }
+                    else if (statusStr.Equals("Active", StringComparison.OrdinalIgnoreCase)) { statusBg = "#d1fae5"; statusFg = "#065f46"; }
+                    else if (statusStr.Equals("MoreInfo", StringComparison.OrdinalIgnoreCase) || statusStr.Equals("More Info", StringComparison.OrdinalIgnoreCase)) { statusBg = "#fef3c7"; statusFg = "#92400e"; statusStr = "More Info"; }
+                    else if (statusStr.Equals("Resolved", StringComparison.OrdinalIgnoreCase)) { statusBg = "var(--border-color)"; statusFg = "#1e40af"; }
+                    else if (statusStr.Equals("Closed", StringComparison.OrdinalIgnoreCase)) { statusBg = "#e2e8f0"; statusFg = "#334155"; }
+                }
+                <span class="badge-status" style="background-color: @statusBg; color: @statusFg; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 13px;">
+                    @statusStr
+                </span>
+
+                @if (!string.IsNullOrWhiteSpace(Model.Priority))
+                {
+                    string pStr = Model.Priority.Trim();
+                    string pBg = "#f1f5f9"; string pFg = "#333333";
+                    if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase)) { pBg = "#ffedd5"; pFg = "#9a3412"; }
+                    else if (pStr.Equals("Low", StringComparison.OrdinalIgnoreCase)) { pBg = "#dcfce7"; pFg = "#166534"; }
+                    else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase)) { pBg = "#e2e8f0"; pFg = "#334155"; }
+                    <span style="background-color: @pBg; color: @pFg; padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 12px;">
+                        @pStr
+                    </span>
+                }
+
+                @{
+                    string taskStatus = ViewBag.TaskStatus as string;
+                }
+                @if (!string.IsNullOrEmpty(taskStatus))
+                {
+                    if (taskStatus == "Running")
+                    {
+                        <span style="background-color: #d1fae5; color: #065f46; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 12px; display: inline-block;">RUNNING</span>
+                    }
+                    else if (taskStatus == "Stopped")
+                    {
+                        <span style="background-color: #fee2e2; color: #991b1b; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 12px; display: inline-block;">STOPPED</span>
+                    }
+                }
+            </div>
+
+            <h3 style="font-size: 16.5px; font-weight: 700; color: #333333; margin: 0 0 10px 0; line-height: 1.35;">
+                @Model.Title
+            </h3>
+        </div>
+        <button type="button" class="td-drawer-close" onclick="closeTicketDrawer()" title="Close Drawer">&times;</button>
+    </div>
+
+    <!-- Quick Action Bar -->
+    @{
+        var tdContext = DependencyResolver.Current.GetService<TicketDesk.Domain.TdDomainContext>();
+        bool canAddComment = false;
+        if (tdContext != null && Model != null)
+        {
+            var validActivities = tdContext.TicketActions.GetValidTicketActivities(Model);
+            canAddComment = validActivities.HasFlag(TicketActivity.AddComment);
+        }
+        else
+        {
+            canAddComment = Model.TicketStatus != TicketStatus.Closed && Model.TicketStatus != TicketStatus.Resolved;
+        }
+    }
+    <div style="display: flex; gap: 10px; flex-wrap: wrap; border-top: 1px solid #e2e8f0; padding-top: 12px; margin-top: 6px;">
+        <a href="@Url.Action("Index", "Ticket", new { id = Model.TicketId, FromList = ViewBag.FromList })" target="_blank" class="td-drawer-btn primary">
+            <i class="fa fa-external-link"></i> Open Full Details
+        </a>
+        @if (canAddComment)
+        {
+            <button type="button" class="td-drawer-btn secondary" onclick="openCommentModal(@Model.TicketId, '#@Model.TicketId')">
+                <i class="fa fa-comment-o"></i> Add Comment
+            </button>
+        }
+    </div>
+</div>
+
+<div class="td-drawer-body">
+
+    <!-- Work Tracking Control Box -->
+    @{
+        bool isAnyRunning = (ViewBag.IsTaskRunning as bool?) ?? false;
+        bool isMyTaskRunning = (ViewBag.IsMyTaskRunning as bool?) ?? false;
+        var activeRun = ViewBag.ActiveRun as TaskRun;
+        var lastRun = ViewBag.LastRun as TaskRun;
+        string currentUserId = ViewBag.CurrentUserId as string;
+        bool isAssignedToCurrentUser = Model.AssignedTo == currentUserId;
+        bool isLiveTicket = Model.IsLive;
+        bool hasBeenStarted = (ViewBag.HasBeenStarted as bool?) ?? false;
+        bool canStart = isAssignedToCurrentUser && !isAnyRunning;
+        bool canStop = (isMyTaskRunning || isAssignedToCurrentUser) && isAnyRunning;
+        bool showWorkTracking = !isLiveTicket && (hasBeenStarted || isAnyRunning || canStart);
+    }
+
+    @if (showWorkTracking)
+    {
+        string workDuration = ViewBag.WorkDuration as string;
+        <div class="td-drawer-card" style="background: #ffffff; border: 1px solid #c7d2fe; border-left: 4px solid #584eab;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <i class="fa fa-clock-o" style="font-size: 16px; color: #584eab;"></i>
+                        <span style="font-size: 13.5px; font-weight: 700; color: #333333;">Work Tracking</span>
+                    </div>
+                    @if (!string.IsNullOrEmpty(workDuration) && workDuration != "-")
+                    {
+                        <div style="font-size: 12px; font-weight: 700; color: #4338ca; margin-top: 3px; padding-left: 24px;">
+                            Total Worked: @workDuration
+                        </div>
+                    }
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    @if (isAnyRunning && activeRun != null)
+                    {
+                        var initialSessionSeconds = (int)(DateTime.Now - activeRun.StartDateTime).TotalSeconds;
+                        if (initialSessionSeconds < 0) { initialSessionSeconds = 0; }
+                        var sessionTimeSpan = TimeSpan.FromSeconds(initialSessionSeconds);
+                        var formattedSession = string.Format("{0:00}:{1:00}:{2:00}", (int)sessionTimeSpan.TotalHours, sessionTimeSpan.Minutes, sessionTimeSpan.Seconds);
+
+                        <span style="font-family: monospace; font-size: 13.5px; font-weight: 800; color: #065f46; background: #d1fae5; border: 1px solid #a7f3d0; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px;">
+                            <i class="fa fa-play" style="font-size: 11px;"></i>
+                            <span id="drawerTaskTimer" data-initial-seconds="@initialSessionSeconds">@formattedSession</span>
+                        </span>
+
+                        if (canStop)
+                        {
+                            <button type="button" class="btn btn-sm" style="background-color: #fee2e2 !important; color: #991b1b !important; border: 1px solid #991b1b !important; font-weight: 700; border-radius: 6px; padding: 4px 12px; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px rgba(153, 27, 27, 0.08);" onclick="stopTaskRunFromDrawer(@Model.TicketId)">
+                                <i class="fa fa-stop-circle" style="color: #991b1b; font-size: 13px;"></i> Stop
+                            </button>
+                        }
+                    }
+                    else
+                    {
+                        if (hasBeenStarted)
+                        {
+                            double lastSessionSec = 0;
+                            if (lastRun != null && lastRun.StopDateTime.HasValue)
+                            {
+                                lastSessionSec = (lastRun.StopDateTime.Value - lastRun.StartDateTime).TotalSeconds;
+                            }
+                            if (lastSessionSec < 0) { lastSessionSec = 0; }
+                            var lastSessionTimeSpan = TimeSpan.FromSeconds(lastSessionSec);
+                            var formattedLastSession = string.Format("{0:00}:{1:00}:{2:00}", (int)lastSessionTimeSpan.TotalHours, lastSessionTimeSpan.Minutes, lastSessionTimeSpan.Seconds);
+
+                            <span style="font-family: monospace; font-size: 12.5px; font-weight: 700; color: #991b1b; background: #fee2e2; border: 1px solid #991b1b; padding: 4px 9px; border-radius: 6px;" title="Last session duration">
+                                Session: @formattedLastSession
+                            </span>
+                        }
+
+                        if (canStart)
+                        {
+                            <button type="button" class="btn btn-sm btn-success" style="background-color: #10b981 !important; border: none; font-weight: 700; border-radius: 6px; padding: 5px 14px; display: inline-flex; align-items: center; gap: 5px;" onclick="startTaskRunFromDrawer(@Model.TicketId)">
+                                <i class="fa fa-play" style="font-size: 12px;"></i> Start
+                            </button>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Card 1: Project & Module Information -->
+    <div class="td-drawer-card">
+        <div class="td-drawer-card-title">Project & Module Information</div>
+        <div class="td-drawer-grid">
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Project</span>
+                <span class="td-prop-val">
+                    @if (projectName != "-")
+                    {
+                        <span style="background-color: #f8fafc; border: 1px solid #cbd5e1; color: #333333; font-weight: 700; font-size: 12px; padding: 3px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px rgba(0,0,0,0.06);">
+                            <i class="fa fa-folder" style="color: @projectColor; font-size: 13px;"></i>
+                            <span>@projectName</span>
+                        </span>
+                    }
+                    else
+                    {
+                        <span>-</span>
+                    }
+                </span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Module</span>
+                <span class="td-prop-val" style="font-weight: 700; color: #454899;">@moduleName</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Task Type</span>
+                <span class="td-prop-val">@(string.IsNullOrEmpty(Model.TicketType) ? "-" : Model.TicketType)</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Category</span>
+                <span class="td-prop-val">@(string.IsNullOrEmpty(Model.Category) ? "-" : Model.Category)</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Card 2: Assignment & Ownership -->
+    <div class="td-drawer-card">
+        <div class="td-drawer-card-title">Assignment & Ownership</div>
+        <div class="td-drawer-grid">
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Owner</span>
+                <span class="td-prop-val">@ownerName</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Assigned To</span>
+                <span class="td-prop-val">
+                    @if (assignedName == "-" || assignedName.Equals("Unassigned", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <span style="background-color: #ffedd5; color: #9a3412; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 12px;">Unassigned</span>
+                    }
+                    else
+                    {
+                        <span>@assignedName</span>
+                    }
+                </span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Required by</span>
+                <span class="td-prop-val">@(string.IsNullOrWhiteSpace(Model.RequiredBy) ? "-" : Model.RequiredBy)</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Rework Count</span>
+                <span class="td-prop-val">
+                    @if (Model.ReworkCount > 0)
+                    {
+                        <span style="color: #ef4444; font-weight: 700;"><i class="fa fa-bug"></i> @Model.ReworkCount</span>
+                    }
+                    else
+                    {
+                        <span>0</span>
+                    }
+                </span>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(Model.TagList))
+            {
+                <div class="td-drawer-prop" style="grid-column: span 2;">
+                    <span class="td-prop-label">Tags</span>
+                    <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px;">
+                        @foreach (var tag in Model.TagList.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            <span style="background: #f1f0fb; border: 1px solid #454899; color: #454899; font-weight: 600; font-size: 11.5px; padding: 2px 6px; border-radius: 4px;">
+                                @tag.Trim()
+                            </span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Card 3: Timeline & Dates -->
+    <div class="td-drawer-card">
+        <div class="td-drawer-card-title">Dates & Timeline</div>
+        <div class="td-drawer-grid">
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Received Date</span>
+                <span class="td-prop-val">@(string.IsNullOrEmpty(Model.ReceivedDateAsString) ? "-" : Model.ReceivedDateAsString)</span>
+            </div>
+            @if (canSeeApproxDate)
+            {
+                <div class="td-drawer-prop">
+                    <span class="td-prop-label">Approx Comp Date</span>
+                    <span class="td-prop-val">@(string.IsNullOrEmpty(Model.DueDateAsString) ? "-" : Model.DueDateAsString)</span>
+                </div>
+            }
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Live Date (Target)</span>
+                <span class="td-prop-val">@(string.IsNullOrEmpty(Model.TargetDateAsString) ? "-" : Model.TargetDateAsString)</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">+/- Days</span>
+                <span class="td-prop-val">
+                    @{
+                        int remDays = Model.RemaningDays ?? 0;
+                        string daysBg = "#f1f5f9"; string daysFg = "#333333";
+                        string daysText = remDays > 0 ? "+" + remDays : remDays.ToString();
+                        if (isOverdue) { daysBg = "#fee2e2"; daysFg = "#991b1b"; daysText = remDays + "d Overdue"; }
+                        else if (Model.IsDue || remDays == 0) { daysBg = "#fef3c7"; daysFg = "#92400e"; daysText = "Due Today"; }
+                    }
+                    <span style="background-color: @daysBg; color: @daysFg; padding: 3px 8px; border-radius: 4px; font-weight: 800; font-size: 12px; display: inline-block;">
+                        @daysText
+                    </span>
+                </span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Est. Duration</span>
+                <span class="td-prop-val">@(Model.EstimatedDuration.HasValue ? Model.EstimatedDuration.Value + " days" : "-")</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Actual Duration</span>
+                <span class="td-prop-val">@(Model.ActualDuration.HasValue ? Model.ActualDuration.Value + " days" : "-")</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Created By</span>
+                <span class="td-prop-val">@createdByName (@Model.CreatedDate.ToString("dd/MM/yyyy"))</span>
+            </div>
+            <div class="td-drawer-prop">
+                <span class="td-prop-label">Last Updated By</span>
+                <span class="td-prop-val">@lastUpdateName (@Model.LastUpdateDate.ToString("dd/MM/yyyy"))</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Card 4: Details & Description -->
+    <div class="td-drawer-card">
+        <div class="td-drawer-card-title">Details & Description</div>
+        <div style="font-size: 13.5px; color: #333333; line-height: 1.6; padding-top: 4px; word-break: break-word;">
+            @if (!string.IsNullOrWhiteSpace(Model.Details))
+            {
+                @Html.Raw(Model.Details)
+            }
+            else
+            {
+                <em style="color: #94a3b8;">No details provided.</em>
+            }
+        </div>
+    </div>
+</div>
+

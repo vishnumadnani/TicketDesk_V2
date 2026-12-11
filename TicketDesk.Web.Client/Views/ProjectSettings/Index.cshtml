@@ -1,0 +1,2114 @@
+@using TicketDesk.Localization.Views.ProjectSettings
+@model IEnumerable<TicketDesk.Web.Client.Models.ProjectListViewModelItem>
+@{
+    var orderedList = Model != null ? Model.OrderBy(i => i.Project.DisplayOrder).ToList() : new List<TicketDesk.Web.Client.Models.ProjectListViewModelItem>();
+    var totalProjects = orderedList.Count;
+}
+
+@section title
+{
+    @Index.Title
+}
+
+@section scripts
+{
+    <script type="text/javascript">
+        $(document).ready(function () {
+            var currentPage = 1;
+            var pageSize = 14;
+            var $rows = $('#projectsTable tbody tr.project-data-row');
+
+            function filterAndPaginate() {
+                var searchVal = $('#projectSearchInput').val().toLowerCase().trim();
+                var $matchedRows = $rows.filter(function () {
+                    var name = $(this).data('name') || '';
+                    var desc = $(this).data('desc') || '';
+                    if (!searchVal) return true;
+                    return name.indexOf(searchVal) > -1 || desc.indexOf(searchVal) > -1;
+                });
+
+                var totalMatched = $matchedRows.length;
+                var totalPages = pageSize === 'all' ? 1 : Math.ceil(totalMatched / pageSize);
+                if (totalPages < 1) totalPages = 1;
+                if (currentPage > totalPages) currentPage = totalPages;
+
+                $rows.hide();
+
+                var startIndex = pageSize === 'all' ? 0 : (currentPage - 1) * pageSize;
+                var endIndex = pageSize === 'all' ? totalMatched : Math.min(startIndex + pageSize, totalMatched);
+
+                $matchedRows.slice(startIndex, endIndex).show();
+
+                // Update info text
+                if (totalMatched === 0) {
+                    $('#projectStartCount').text('0');
+                    $('#projectEndCount').text('0');
+                    $('#projectTotalCount').text('0');
+                    $('#noProjectsRow').show();
+                } else {
+                    $('#projectStartCount').text(startIndex + 1);
+                    $('#projectEndCount').text(endIndex);
+                    $('#projectTotalCount').text(totalMatched);
+                    $('#noProjectsRow').hide();
+                }
+
+                // Render pagination buttons
+                var $pagination = $('#projectPaginationButtons');
+                $pagination.empty();
+
+                if (totalPages > 1 && pageSize !== 'all') {
+                    // Previous button
+                    var $prevBtn = $('<button type="button" class="tbl-page-btn tbl-page-nav-btn">Previous</button>');
+                    if (currentPage === 1) {
+                        $prevBtn.prop('disabled', true).addClass('disabled');
+                    } else {
+                        $prevBtn.on('click', function () {
+                            currentPage--;
+                            filterAndPaginate();
+                        });
+                    }
+                    $pagination.append($prevBtn);
+
+                    // Numbered buttons
+                    for (var p = 1; p <= totalPages; p++) {
+                        (function (pageIndex) {
+                            var $numBtn = $('<button type="button" class="tbl-page-btn tbl-page-num-btn">' + pageIndex + '</button>');
+                            if (pageIndex === currentPage) {
+                                $numBtn.addClass('active');
+                            }
+                            $numBtn.on('click', function () {
+                                currentPage = pageIndex;
+                                filterAndPaginate();
+                            });
+                            $pagination.append($numBtn);
+                        })(p);
+                    }
+
+                    // Next button
+                    var $nextBtn = $('<button type="button" class="tbl-page-btn tbl-page-nav-btn">Next</button>');
+                    if (currentPage === totalPages) {
+                        $nextBtn.prop('disabled', true).addClass('disabled');
+                    } else {
+                        $nextBtn.on('click', function () {
+                            currentPage++;
+                            filterAndPaginate();
+                        });
+                    }
+                    $pagination.append($nextBtn);
+                }
+            }
+
+            $('#projectSearchInput').on('input keyup', function () {
+                currentPage = 1;
+                filterAndPaginate();
+            });
+
+            $('#projectRowsPerPage').on('change', function () {
+                var val = $(this).val();
+                pageSize = val === 'all' ? 'all' : parseInt(val, 10);
+                currentPage = 1;
+                filterAndPaginate();
+            });
+
+            filterAndPaginate();
+
+            /* ========================================================
+               Create / Edit Project Modal Logic & Custom Color Picker
+               ======================================================== */
+            var $modal = $('#editProjectModal');
+            var $modalTitle = $('#modalProjectTitle');
+            var $modalForm = $('#editProjectModalForm');
+            var $modalId = $('#modalProjectId');
+            var $modalName = $('#modalProjectName');
+            var $modalDesc = $('#modalProjectDesc');
+            var $modalColor = $('#modalProjectColor');
+            var $modalColorSwatch = $('#modalColorSwatchBox');
+            var $modalOrder = $('#modalDisplayOrder');
+            var $modalSaveBtn = $('#btnSaveEditModal');
+
+            // Color Picker State
+            var currentH = 220; // 0..360
+            var currentS = 80;  // 0..100
+            var currentV = 90;  // 0..100
+            var currentA = 100; // 0..100
+            var isDraggingSatVal = false;
+            var isDraggingHue = false;
+            var isDraggingAlpha = false;
+
+            function hsvToRgb(h, s, v) {
+                s = s / 100;
+                v = v / 100;
+                var c = v * s;
+                var x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+                var m = v - c;
+                var rPrime = 0, gPrime = 0, bPrime = 0;
+
+                if (h >= 0 && h < 60) {
+                    rPrime = c; gPrime = x; bPrime = 0;
+                } else if (h >= 60 && h < 120) {
+                    rPrime = x; gPrime = c; bPrime = 0;
+                } else if (h >= 120 && h < 180) {
+                    rPrime = 0; gPrime = c; bPrime = x;
+                } else if (h >= 180 && h < 240) {
+                    rPrime = 0; gPrime = x; bPrime = c;
+                } else if (h >= 240 && h < 300) {
+                    rPrime = x; gPrime = 0; bPrime = c;
+                } else if (h >= 300 && h <= 360) {
+                    rPrime = c; gPrime = 0; bPrime = x;
+                }
+
+                var r = Math.round((rPrime + m) * 255);
+                var g = Math.round((gPrime + m) * 255);
+                var b = Math.round((bPrime + m) * 255);
+                return { r: r, g: g, b: b };
+            }
+
+            function rgbToHex(r, g, b) {
+                var hexR = r.toString(16);
+                if (hexR.length < 2) hexR = '0' + hexR;
+                var hexG = g.toString(16);
+                if (hexG.length < 2) hexG = '0' + hexG;
+                var hexB = b.toString(16);
+                if (hexB.length < 2) hexB = '0' + hexB;
+                return ('#' + hexR + hexG + hexB).toUpperCase();
+            }
+
+            function hexToRgb(hex) {
+                hex = (hex || '').replace('#', '').trim();
+                if (hex.length === 3) {
+                    hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+                }
+                if (hex.length !== 6) return { r: 59, g: 125, b: 253 };
+                var num = parseInt(hex, 16);
+                if (isNaN(num)) return { r: 59, g: 125, b: 253 };
+                return {
+                    r: (num >> 16) & 255,
+                    g: (num >> 8) & 255,
+                    b: num & 255
+                };
+            }
+
+            function rgbToHsv(r, g, b) {
+                r /= 255;
+                g /= 255;
+                b /= 255;
+                var max = Math.max(r, g, b);
+                var min = Math.min(r, g, b);
+                var d = max - min;
+                var h = 0;
+                var s = max === 0 ? 0 : (d / max) * 100;
+                var v = max * 100;
+
+                if (max !== min) {
+                    switch (max) {
+                        case r: h = ((g - b) / d + (g < b ? 6 : 0)) * 60; break;
+                        case g: h = ((b - r) / d + 2) * 60; break;
+                        case b: h = ((r - g) / d + 4) * 60; break;
+                    }
+                }
+                return { h: h, s: s, v: v };
+            }
+
+            function updateColorPickerUI(updateHexInput) {
+                var rgb = hsvToRgb(currentH, currentS, currentV);
+                var hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+
+                // Update Sat/Val area pure hue background
+                $('#cpSatValArea').css('background-color', 'hsl(' + currentH + ', 100%, 50%)');
+                $('#cpSatValPointer').css({
+                    'left': currentS + '%',
+                    'top': (100 - currentV) + '%'
+                });
+
+                // Update Hue slider thumb
+                $('#cpHueThumb').css('left', (currentH / 360 * 100) + '%');
+
+                // Update Alpha gradient and thumb
+                $('#cpAlphaGradient').css('background', 'linear-gradient(to right, transparent, rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + '))');
+                $('#cpAlphaThumb').css({
+                    'left': currentA + '%',
+                    'background-color': hex
+                });
+
+                if (updateHexInput !== false) {
+                    $('#cpHexInput').val(hex.replace('#', ''));
+                }
+
+                // Update trigger swatch box and hidden input
+                $modalColorSwatch.css('background-color', hex);
+                $modalColor.val(hex);
+            }
+
+            function setColorFromHex(hexStr) {
+                if (!hexStr || !hexStr.startsWith('#')) {
+                    hexStr = '#3B7DFD';
+                }
+                var rgb = hexToRgb(hexStr);
+                var hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+                currentH = hsv.h;
+                currentS = hsv.s;
+                currentV = hsv.v;
+                currentA = 100;
+                updateColorPickerUI(true);
+            }
+
+            // Sat / Val 2D Dragging
+            function handleSatValDrag(e) {
+                var $area = $('#cpSatValArea');
+                var offset = $area.offset();
+                var w = $area.width();
+                var h = $area.height();
+
+                var x = Math.max(0, Math.min(w, e.pageX - offset.left));
+                var y = Math.max(0, Math.min(h, e.pageY - offset.top));
+
+                currentS = (x / w) * 100;
+                currentV = 100 - (y / h) * 100;
+                updateColorPickerUI(true);
+            }
+
+            $('#cpSatValArea').on('mousedown', function (e) {
+                isDraggingSatVal = true;
+                handleSatValDrag(e);
+            });
+
+            // Hue Slider Dragging
+            function handleHueDrag(e) {
+                var $slider = $('#cpHueSlider');
+                var offset = $slider.offset();
+                var w = $slider.width();
+                var x = Math.max(0, Math.min(w, e.pageX - offset.left));
+
+                currentH = (x / w) * 360;
+                updateColorPickerUI(true);
+            }
+
+            $('#cpHueSlider').on('mousedown', function (e) {
+                isDraggingHue = true;
+                handleHueDrag(e);
+            });
+
+            // Alpha Slider Dragging
+            function handleAlphaDrag(e) {
+                var $slider = $('#cpAlphaSlider');
+                var offset = $slider.offset();
+                var w = $slider.width();
+                var x = Math.max(0, Math.min(w, e.pageX - offset.left));
+
+                currentA = Math.round((x / w) * 100);
+                $('#cpAlphaInput').val(currentA + '%');
+                updateColorPickerUI(false);
+            }
+
+            $('#cpAlphaSlider').on('mousedown', function (e) {
+                isDraggingAlpha = true;
+                handleAlphaDrag(e);
+            });
+
+            $(document).on('mousemove', function (e) {
+                if (isDraggingSatVal) handleSatValDrag(e);
+                if (isDraggingHue) handleHueDrag(e);
+                if (isDraggingAlpha) handleAlphaDrag(e);
+            });
+
+            $(document).on('mouseup', function () {
+                isDraggingSatVal = false;
+                isDraggingHue = false;
+                isDraggingAlpha = false;
+            });
+
+            // Hex input change
+            $('#cpHexInput').on('input keyup', function () {
+                var val = $(this).val().replace(/[^0-9A-Fa-f]/g, '').slice(0, 6);
+                if (val.length === 6) {
+                    var rgb = hexToRgb(val);
+                    var hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+                    currentH = hsv.h;
+                    currentS = hsv.s;
+                    currentV = hsv.v;
+                    updateColorPickerUI(false);
+                }
+            });
+
+            // Toggle custom color picker popover
+            $('#modalColorInputWrap').on('click', function (e) {
+                e.stopPropagation();
+                $('#customColorPickerPopover').toggle();
+            });
+
+            $('#customColorPickerPopover').on('click', function (e) {
+                e.stopPropagation();
+            });
+
+            $(document).on('click', function (e) {
+                if (!$(e.target).closest('#customColorPickerPopover, #modalColorInputWrap').length) {
+                    $('#customColorPickerPopover').hide();
+                }
+            });
+
+            function openCreateModal() {
+                $modalId.val('');
+                $modalTitle.text('Create a New Project');
+                $modalName.val('');
+                $modalDesc.val('');
+                $modalOrder.val('1');
+
+                // Hide Display Order in Create modal
+                $('#modalFormColorOrderRow').addClass('is-create');
+                $('#modalDisplayOrderCol').hide();
+
+                setColorFromHex('#3B7DFD');
+                $('#customColorPickerPopover').hide();
+                $modalSaveBtn.text('Create Project').prop('disabled', false);
+
+                $modal.fadeIn(180);
+                setTimeout(function () {
+                    $modalName.focus();
+                }, 100);
+            }
+
+            function openEditModal(projectId, name, desc, color, order) {
+                $modalId.val(projectId);
+                $modalTitle.text('Edit Project');
+                $modalName.val(name);
+                $modalDesc.val(desc);
+
+                // Show Display Order in Edit modal
+                $('#modalFormColorOrderRow').removeClass('is-create');
+                $('#modalDisplayOrderCol').show();
+                $modalOrder.val(order || 1);
+                
+                var validColor = (color && color.startsWith('#')) ? color : '#3B7DFD';
+                setColorFromHex(validColor);
+                $('#customColorPickerPopover').hide();
+
+                $modalSaveBtn.text('Save Project').prop('disabled', false);
+
+                $modal.fadeIn(180);
+                setTimeout(function () {
+                    $modalName.focus();
+                }, 100);
+            }
+
+            function closeEditModal() {
+                $('#customColorPickerPopover').hide();
+                $modal.fadeOut(150);
+            }
+
+            // Click Add New Project Button (Opens Modal)
+            $(document).on('click', '#btnAddNewProject, .btn-add-new-project', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openCreateModal();
+            });
+
+            // Click Edit Action Button (Opens Modal)
+            $(document).on('click', '.btn-action-edit', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var $btn = $(this);
+                var id = $btn.data('project-id');
+                var name = $btn.attr('data-name') || $btn.data('name') || '';
+                var desc = $btn.attr('data-desc') || $btn.data('desc') || '';
+                var color = $btn.attr('data-color') || $btn.data('color') || '#3B7DFD';
+                var order = $btn.attr('data-order') || $btn.data('order') || 1;
+
+                openEditModal(id, name, desc, color, order);
+            });
+
+            // Close Modal handlers (only via Close X or Cancel button)
+            $('#btnCloseEditModal, #btnCancelEditModal').on('click', function (e) {
+                e.preventDefault();
+                closeEditModal();
+            });
+
+            // Submit Form via AJAX to standard Create / Edit endpoint
+            $modalForm.on('submit', function (e) {
+                e.preventDefault();
+                var projId = $modalId.val();
+                var projName = $modalName.val().trim();
+                var projDesc = $modalDesc.val().trim();
+                var projColor = $modalColor.val();
+                var displayOrder = $modalOrder.val() || 1;
+                var token = $('input[name="__RequestVerificationToken"]').val();
+
+                if (!projName) {
+                    $modalName.focus();
+                    return;
+                }
+
+                var isNew = !projId || projId === '0';
+                var submitUrl = isNew ? '/admin/project/new' : ('/admin/project/' + projId);
+                var submitBtnText = isNew ? 'Creating...' : 'Saving...';
+                var defaultBtnText = isNew ? 'Create Project' : 'Save Project';
+
+                $modalSaveBtn.text(submitBtnText).prop('disabled', true);
+
+                $.ajax({
+                    url: submitUrl,
+                    type: 'POST',
+                    data: {
+                        __RequestVerificationToken: token,
+                        ProjectId: projId || 0,
+                        ProjectName: projName,
+                        ProjectDescription: projDesc,
+                        ProjectColor: projColor,
+                        DisplayOrder: displayOrder
+                    },
+                    success: function () {
+                        if (isNew) {
+                            window.location.reload();
+                        } else {
+                            // Update row dynamically
+                            var $row = $('tr.project-data-row[data-project-id="' + projId + '"]');
+                            if ($row.length) {
+                                $row.attr('data-name', projName.toLowerCase());
+                                $row.attr('data-desc', projDesc.toLowerCase());
+                                $row.data('name', projName.toLowerCase());
+                                $row.data('desc', projDesc.toLowerCase());
+
+                                $row.find('.td-project-name span').text(projName);
+                                $row.find('.td-project-name svg').attr('stroke', projColor);
+                                $row.find('.td-description').text(projDesc || '-');
+                                $row.find('.project-color-swatch').css('background-color', projColor);
+
+                                // Update data attributes on edit action button
+                                $row.find('.btn-action-edit').each(function () {
+                                    $(this).attr('data-name', projName);
+                                    $(this).attr('data-desc', projDesc);
+                                    $(this).attr('data-color', projColor);
+                                    $(this).attr('data-order', displayOrder);
+                                    $(this).data('name', projName);
+                                    $(this).data('desc', projDesc);
+                                    $(this).data('color', projColor);
+                                    $(this).data('order', displayOrder);
+                                });
+                            }
+                            closeEditModal();
+                        }
+                    },
+                    error: function () {
+                        if (isNew) {
+                            window.location.reload();
+                        } else {
+                            closeEditModal();
+                        }
+                    },
+                    complete: function () {
+                        $modalSaveBtn.text(defaultBtnText).prop('disabled', false);
+                    }
+                });
+            });
+
+            /* ========================================================
+               Delete Project Confirmation Modal Logic
+               ======================================================== */
+            var allProjectsList = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(orderedList.Select(p => new {
+                id = p.Project.ProjectId,
+                name = p.Project.ProjectName,
+                color = p.Project.ProjectColor
+            })));
+
+            var $deleteModal = $('#deleteProjectModal');
+            var $deleteProjectId = $('#deleteProjectId');
+            var $deleteReassignInput = $('#deleteReassignSelect');
+            var $deleteDropdownWrap = $('#deleteCustomDropdown');
+            var $deleteDropdownTrigger = $('#deleteDropdownTrigger');
+            var $deleteDropdownLabel = $('#deleteDropdownLabel');
+            var $deleteDropdownMenu = $('#deleteDropdownMenu');
+            var $deleteConfirmBtn = $('#btnConfirmDeleteModal');
+            var $deleteFieldHelp = $('#deleteFieldHelp');
+
+            function openDeleteModal(projectId, projectName) {
+                $deleteProjectId.val(projectId);
+                $deleteReassignInput.val('');
+                $deleteDropdownLabel.text('Select project').addClass('placeholder');
+                $deleteDropdownMenu.empty();
+                $deleteDropdownWrap.removeClass('open');
+
+                var currentIdNum = parseInt(projectId, 10);
+                var availableTargets = allProjectsList.filter(function (p) {
+                    return parseInt(p.id, 10) !== currentIdNum;
+                });
+
+                if (availableTargets.length === 0) {
+                    $deleteDropdownTrigger.prop('disabled', true).addClass('disabled');
+                    $deleteConfirmBtn.prop('disabled', true);
+                    $deleteFieldHelp.text('Cannot delete project because there are no other projects to reassign tickets to.').css('color', '#D92D20');
+                } else {
+                    $deleteDropdownTrigger.prop('disabled', false).removeClass('disabled');
+                    $deleteConfirmBtn.prop('disabled', false).text('Delete');
+                    $deleteFieldHelp.text('All tickets in this project will be reassigned to the selected project.').css('color', '#98A2B3');
+
+                    $.each(availableTargets, function (i, proj) {
+                        var colorDot = proj.color ? ('<span class="dd-item-color" style="background-color:' + proj.color + ';"></span>') : '';
+                        var $item = $(
+                            '<div class="custom-popup-dropdown-item" data-id="' + proj.id + '">' +
+                                '<div class="dd-item-text-wrap">' +
+                                    colorDot +
+                                    '<span>' + proj.name + '</span>' +
+                                '</div>' +
+                                '<span class="item-check"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3B7DFD" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>' +
+                            '</div>'
+                        );
+
+                        $item.on('click', function (e) {
+                            e.stopPropagation();
+                            var selectedId = $(this).data('id');
+                            var selectedName = proj.name;
+
+                            $deleteReassignInput.val(selectedId);
+                            $deleteDropdownLabel.text(selectedName).removeClass('placeholder');
+                            $deleteDropdownMenu.find('.custom-popup-dropdown-item').removeClass('active');
+                            $(this).addClass('active');
+                            $deleteDropdownWrap.removeClass('open');
+                        });
+
+                        $deleteDropdownMenu.append($item);
+                    });
+                }
+
+                $deleteModal.fadeIn(180);
+            }
+
+            function closeDeleteModal() {
+                $deleteDropdownWrap.removeClass('open');
+                $deleteModal.fadeOut(150);
+            }
+
+            // Toggle custom dropdown accordion
+            $deleteDropdownTrigger.on('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                if ($(this).hasClass('disabled')) return;
+                $deleteDropdownWrap.toggleClass('open');
+            });
+
+            // Close dropdown when clicking outside dropdown inside modal
+            $(document).on('click', function (e) {
+                if (!$(e.target).closest('#deleteCustomDropdown').length) {
+                    $deleteDropdownWrap.removeClass('open');
+                }
+            });
+
+            // Click Delete Action Button on Table Row (Opens Popup)
+            $(document).on('click', '.btn-action-delete', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var id = $(this).data('project-id');
+                var name = $(this).data('name') || '';
+                openDeleteModal(id, name);
+            });
+
+            // Close Delete Modal button
+            $('#btnCancelDeleteModal').on('click', function (e) {
+                e.preventDefault();
+                closeDeleteModal();
+            });
+
+            // Handle Delete Form Submit
+            $('#deleteProjectForm').on('submit', function (e) {
+                e.preventDefault();
+                var projId = $deleteProjectId.val();
+                var reassignTo = $deleteReassignInput.val();
+                var token = $('input[name="__RequestVerificationToken"]').val();
+
+                if (!reassignTo) {
+                    $deleteDropdownWrap.addClass('open');
+                    $deleteDropdownTrigger.focus();
+                    return;
+                }
+
+                $deleteConfirmBtn.text('Deleting...').prop('disabled', true);
+
+                $.ajax({
+                    url: '/admin/project/delete/' + projId,
+                    type: 'POST',
+                    data: {
+                        __RequestVerificationToken: token,
+                        projectId: projId,
+                        reassignTo: reassignTo
+                    },
+                    success: function () {
+                        window.location.reload();
+                    },
+                    error: function () {
+                        window.location.reload();
+                    }
+                });
+            });
+        });
+    </script>
+}
+
+<style>
+    /* ================= Projects List Page Matching TicketCenter Design System ================= */
+    .body-content {
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    .footer {
+        display: none;
+    }
+
+    .projects-page-wrap {
+        padding: 16px 24px 16px 24px;
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        box-sizing: border-box;
+    }
+
+    /* Top Subheader Area */
+    .projects-top-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+    }
+
+    .projects-breadcrumb-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .projects-breadcrumb-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #475467;
+    }
+
+    .projects-breadcrumb {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        color: #64748B;
+        font-weight: 500;
+    }
+
+    .projects-breadcrumb a {
+        color: #475467;
+        text-decoration: none;
+        transition: color 0.15s ease;
+    }
+
+    .projects-breadcrumb a:hover {
+        color: var(--theme-color);
+    }
+
+    .projects-bc-badge {
+        background: rgba(59, 125, 253, 0.06);
+        color: var(--theme-color);
+        font-size: 14px;
+        font-weight: 600;
+        padding: 5px 10px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+    }
+
+    /* Top Header Right Actions */
+    .projects-top-right {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+
+    .project-search-box {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        width: 235px;
+    }
+
+    .project-search-icon {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #64748B;
+        pointer-events: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 5;
+    }
+
+    .project-search-input {
+        padding-left:35px !important;
+    }
+
+    .project-search-input:focus {
+        border-color: var(--theme-color);
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+    }
+
+    .project-search-input::placeholder {
+        color: #94A3B8;
+        opacity: 1;
+    }
+
+    .btn-add-new-project {
+        background: var(--theme-color);
+        color: #ffffff !important;
+        font-size: 13px;
+        font-weight: 600;
+        border-radius: 8px;
+        padding: 11px 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none !important;
+        transition: all 0.5s ease-in-out;
+        white-space: nowrap;
+    }
+
+    .btn-add-new-project:hover {
+        background-color: var(--white);
+        color: var(--theme-color) !important;
+    }
+
+    /* Main Table Card */
+    .projects-table-card {
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+        overflow: hidden;
+    }
+
+    .projects-table-container {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .projects-custom-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        text-align: left;
+        margin: 0;
+    }
+
+    /* Table Header matching TicketCenter table header */
+    .projects-custom-table thead tr {
+        height: 44px;
+        background-color: #94A3B8;
+    }
+
+    .projects-custom-table th {
+        color: #FFFFFF;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 0 14px;
+        height: 44px;
+        line-height: 44px;
+        vertical-align: middle;
+        white-space: nowrap;
+        border-top: none;
+        border-left: none;
+        border-right: 1px solid rgba(255, 255, 255, 0.25);
+        border-bottom: 1px solid #94A3B8;
+    }
+
+    .projects-custom-table th:last-child {
+        border-right: none;
+    }
+
+    .projects-custom-table th.th-actions {
+        text-align: center;
+    }
+
+    /* Table Body Rows with TicketCenter alternating colors */
+    .projects-custom-table tbody tr {
+        transition: background-color 0.12s ease;
+    }
+
+    .projects-custom-table tbody tr:nth-child(even) td {
+        background-color: #F1F5F9;
+    }
+
+    .projects-custom-table tbody tr:nth-child(odd) td {
+        background-color: #ffffff;
+    }
+
+    .projects-custom-table tbody tr:hover td {
+        background-color: #EBF3FF;
+    }
+
+    .projects-custom-table td {
+        padding: 6px 14px;
+        font-size: 14px;
+        color: #475569;
+        vertical-align: middle;
+        white-space: nowrap;
+        border-top: none;
+        border-left: none;
+        border-right: 1px solid var(--border-color);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .projects-custom-table td:last-child {
+        border-right: none;
+    }
+
+    .td-project-name {
+        color: #1E293B;
+        font-weight: 600;
+        font-size: 14px;
+        letter-spacing: 0.2px;
+    }
+
+    .td-project-name-content {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--black);
+        font-weight: 500;
+        font-size: 14px;
+    }
+
+    .td-description {
+        color: var(--black) !important;
+        font-weight: 400;
+        line-height: 1.4;
+    }
+
+    /* Color Swatch Pill */
+    .project-color-swatch {
+        width: 22px;
+        height: 22px;
+        border-radius: 4px;
+        display: inline-block;
+        vertical-align: middle;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+        border: 1px solid rgba(0, 0, 0, 0.08);
+    }
+
+    .project-color-empty {
+        width: 14px;
+        height: 22px;
+        border-radius: 4px;
+        display: inline-block;
+        background-color: var(--border-color);
+        vertical-align: middle;
+        border: 1px dashed #94A3B8;
+    }
+
+    /* Row Action Buttons */
+    .td-actions-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    .btn-row-action {
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        width: 32px;
+        height: 32px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748B;
+        text-decoration: none;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        box-sizing: border-box;
+        outline: none;
+    }
+
+    .btn-row-action:hover {
+        color: var(--theme-color);
+        border-color: #CBD5E1;
+        background: #F8FAFC;
+        text-decoration: none;
+    }
+
+    .btn-row-action.btn-action-delete:hover {
+        color: #DC2626;
+        border-color: #FECACA;
+        background: #FEF2F2;
+    }
+
+    /* Table Footer & Pagination */
+    .projects-table-footer {
+        padding: 14px 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+        background: #ffffff;
+        border-top: 1px solid var(--border-color);
+        font-size: 14px;
+        color: #64748B;
+    }
+
+    .projects-footer-info {
+        font-size: 14px;
+        color: #64748B;
+        font-weight: 400;
+    }
+
+    .projects-footer-info strong {
+        font-weight: 500;
+    }
+
+    .projects-footer-controls {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+    }
+
+    .rows-per-page-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        color: #64748B;
+        font-weight: 500;
+    }
+
+    .rows-select-container {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .rows-per-page-select {
+        appearance: none;
+        -webkit-appearance: none;
+        -moz-appearance: none;
+        background-color: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 0 28px 0 12px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #0F172A;
+        height: 36px;
+        min-width: 68px;
+        cursor: pointer;
+        outline: none;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+        transition: all 0.15s ease-in-out;
+        line-height: normal;
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .rows-per-page-select:hover {
+        background-color: #F8FAFC;
+        border-color: #CBD5E1;
+    }
+
+    .rows-select-container .fa-angle-down {
+        position: absolute;
+        right: 10px;
+        color: #64748B;
+        font-size: 13px;
+        font-weight: 600;
+        pointer-events: none;
+    }
+
+    .projects-pagination {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .tbl-page-btn {
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        color: #334155;
+        background: #ffffff;
+        height: 38px;
+        min-width: 38px;
+        padding: 0 14px;
+        font-size: 14px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+        line-height: normal;
+        box-shadow: none;
+        cursor: pointer;
+        transition: all 0.15s ease-in-out;
+        outline: none;
+    }
+
+    .tbl-page-btn:hover:not(.disabled):not(.active) {
+        background-color: #F8FAFC;
+        border-color: #CBD5E1;
+        color: #0F172A;
+    }
+
+    .tbl-page-btn.disabled {
+        background-color: #ffffff;
+        border-color: var(--border-color);
+        color: #94A3B8;
+        cursor: not-allowed;
+        opacity: 0.6;
+    }
+
+    .tbl-page-btn.tbl-page-num-btn {
+        min-width: 38px;
+        height: 38px;
+        padding: 0 8px;
+    }
+
+    .tbl-page-btn.tbl-page-num-btn.active {
+        background-color: var(--theme-color);
+        border-color: var(--theme-color);
+        color: #ffffff;
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(79, 70, 229, 0.2);
+    }
+
+    /* ================= Edit Project Modal Dialog ================= */
+    .project-modal-backdrop {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        background: rgba(15, 23, 42, 0.45);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+        animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @@keyframes modalFadeIn {
+        from {
+            opacity: 0;
+        }
+        to {
+            opacity: 1;
+        }
+    }
+
+    .project-modal-dialog {
+        background: #ffffff;
+        border-radius: 16px;
+        border: 1px solid var(--border-color);
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.16), 0 4px 12px rgba(0, 0, 0, 0.05);
+        width: 100%;
+        max-width: 480px;
+        box-sizing: border-box;
+        overflow: visible;
+        animation: modalSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+        position: relative;
+    }
+
+    @@keyframes modalSlideUp {
+        from {
+            opacity: 0;
+            transform: scale(0.96) translateY(10px);
+        }
+        to {
+            opacity: 1;
+            transform: scale(1) translateY(0);
+        }
+    }
+
+    .project-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 24px;
+        border-bottom: 1px solid var(--border-color);
+        border-top-left-radius: 16px;
+        border-top-right-radius: 16px;
+    }
+
+    .project-modal-title {
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--black);
+        margin: 0;
+    }
+
+    .project-modal-close {
+        background: transparent;
+        border: none;
+        color: #94A3B8;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4px;
+        border-radius: 6px;
+        transition: color 0.15s ease, background-color 0.15s ease;
+        outline: none;
+    }
+
+    .project-modal-close:hover {
+        color: #0F172A;
+        background-color: #F1F5F9;
+    }
+
+    .project-modal-body {
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .modal-form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .modal-form-control {
+        width: 100%;
+        height: 42px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 0 14px;
+        font-size: 14px;
+        color: #0F172A;
+        outline: none;
+        box-sizing: border-box;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        font-family: inherit;
+    }
+
+    .modal-form-control:focus {
+        border-color: var(--theme-color);
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+    }
+
+    .modal-form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+    }
+
+    .modal-form-row.is-create {
+        grid-template-columns: 1fr;
+    }
+
+    .modal-form-col {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .modal-color-input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+        height: 42px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 0 12px;
+        box-sizing: border-box;
+        cursor: pointer;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .modal-color-input-wrap:hover {
+        border-color: #CBD5E1;
+    }
+
+    .modal-color-swatch-box {
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+        display: inline-block;
+        flex-shrink: 0;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+    }
+
+    /* ================= Custom Color Picker Popover (Figma / Modern Style) ================= */
+    .custom-color-picker-popover {
+        position: absolute;
+        top: calc(100% + 8px);
+        left: 0;
+        z-index: 100000;
+        background: #ffffff;
+        border-radius: 12px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        padding: 12px;
+        width: 232px;
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+        animation: cpPopoverFade 0.15s ease;
+    }
+
+    @@keyframes cpPopoverFade {
+        from {
+            opacity: 0;
+            transform: translateY(-4px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .cp-sat-val-area {
+        position: relative;
+        width: 100%;
+        height: 122px;
+        border-radius: 8px;
+        background-color: var(--theme-color);
+        cursor: crosshair;
+        overflow: hidden;
+    }
+
+    .cp-sat-layer {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0));
+    }
+
+    .cp-val-layer {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to top, #000000, rgba(0, 0, 0, 0));
+    }
+
+    .cp-sat-val-pointer {
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 2px solid #ffffff;
+        box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        top: 0;
+        left: 0;
+    }
+
+    .cp-slider-track {
+        position: relative;
+        width: 100%;
+        height: 10px;
+        border-radius: 6px;
+        margin-top: 12px;
+        cursor: pointer;
+    }
+
+    .cp-hue-slider {
+        background: linear-gradient(to right, 
+            #ff0000 0%, 
+            #ffff00 17%, 
+            #00ff00 33%, 
+            #00ffff 50%, 
+            #0000ff 67%, 
+            #ff00ff 83%, 
+            #ff0000 100%
+        );
+    }
+
+    .cp-alpha-slider {
+        margin-top: 10px;
+        background-image: 
+            linear-gradient(45deg, #cbd5e1 25%, transparent 25%), 
+            linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), 
+            linear-gradient(45deg, transparent 75%, #cbd5e1 75%), 
+            linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+        background-size: 8px 8px;
+        background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+        overflow: hidden;
+    }
+
+    .cp-alpha-gradient {
+        position: absolute;
+        inset: 0;
+        border-radius: 6px;
+        background: linear-gradient(to right, transparent, var(--theme-color));
+    }
+
+    .cp-slider-thumb {
+        position: absolute;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #ffffff;
+        border: 2px solid #ffffff;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        left: 0;
+    }
+
+    .cp-alpha-thumb {
+        background: var(--theme-color);
+        border-color: #ffffff;
+    }
+
+    .cp-inputs-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 12px;
+    }
+
+    .cp-format-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        height: 32px;
+        padding: 0 8px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: #475569;
+        cursor: default;
+    }
+
+    .cp-hex-input-wrap {
+        display: inline-flex;
+        align-items: center;
+        flex: 1;
+        height: 32px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        padding: 0 8px;
+        box-sizing: border-box;
+    }
+
+    .cp-hex-input-wrap:focus-within {
+        border-color: var(--theme-color);
+    }
+
+    .cp-hex-prefix {
+        font-size: 12px;
+        color: #94A3B8;
+        font-weight: 600;
+        margin-right: 4px;
+    }
+
+    .cp-hex-input {
+        width: 100%;
+        border: none;
+        outline: none;
+        padding: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: #1E293B;
+        text-transform: uppercase;
+        font-family: inherit;
+        background: transparent;
+    }
+
+    .cp-alpha-input-wrap {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 32px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        box-sizing: border-box;
+    }
+
+    .cp-alpha-input {
+        width: 100%;
+        border: none;
+        outline: none;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 600;
+        color: #1E293B;
+        background: transparent;
+        cursor: default;
+    }
+
+    .project-modal-footer {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 24px;
+        box-sizing: border-box;
+        border-bottom-left-radius: 16px;
+        border-bottom-right-radius: 16px;
+        border-top: 1px solid var(--border-color);
+        background: #ffffff;
+    }
+
+    .btn-modal-cancel,
+    .btn-modal-save {
+        flex: 1 1 0;
+        width: 50%;
+        height: 42px;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        outline: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        transition: all ease-in-out .5s;
+    }
+
+    .btn-modal-cancel {
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        color: #475569;
+    }
+
+    .btn-modal-cancel:hover {
+        background: #F8FAFC;
+        border-color: #CBD5E1;
+        color: #0F172A;
+    }
+
+    .btn-modal-save {
+        background: var(--theme-color);
+        border: none;
+        color: #ffffff !important;
+        box-shadow: 0 2px 6px rgba(59, 125, 253, 0.3);
+    }
+     .btn-modal-save{
+        border:1px solid var(--theme-color);
+     }
+    .btn-modal-save:hover {
+        background-color: var(--white);
+        color: var(--theme-color) !important;
+        border-color: var(--theme-color);
+    }
+
+    .btn-modal-save:disabled {
+        opacity: 0.65;
+        cursor: not-allowed;
+    }
+
+    /* ================= Delete Confirmation Modal (Exact Match to User UI) ================= */
+    .delete-project-modal-dialog {
+        background: #ffffff;
+        border-radius: 16px;
+        border: 1px solid var(--border-color);
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.16), 0 4px 12px rgba(0, 0, 0, 0.05);
+        width: 100%;
+        max-width: 440px;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+        position: relative;
+        animation: modalSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .delete-modal-icon-wrap {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+
+    .delete-modal-icon-circle {
+        width: 70px;
+        height: 70px;
+        border-radius: 50%;
+        background-color: #FFDED9;
+        border: 6px solid #FFF2F0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+    }
+    .delete-modal-icon-circle svg{
+        width: 30px;
+        height: 30px;
+    }
+
+    .delete-modal-title {
+        font-size: 20px;
+        font-weight: 500;
+        color: var(--black);
+        margin: 0 0 8px 0;
+    }
+
+    .delete-modal-subtitle {
+        font-size: 14px;
+        line-height: 1.5;
+        color: #475467;
+        margin: 0 0 24px 0;
+    }
+
+    .delete-modal-field {
+        text-align: left;
+        margin-bottom: 24px;
+    }
+
+
+    /* Custom Dropdown Accordion Component */
+    .custom-popup-dropdown {
+        position: relative;
+        width: 100%;
+    }
+
+    .custom-popup-dropdown-trigger {
+        width: 100%;
+        height: 44px;
+        background: #ffffff;
+        border: 1px solid #D0D5DD;
+        border-radius: 8px;
+        padding: 0 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 14px;
+        color: #101828;
+        cursor: pointer;
+        box-sizing: border-box;
+        outline: none;
+        transition: all 0.15s ease-in-out;
+        text-align: left;
+        font-family: inherit;
+    }
+
+    .custom-popup-dropdown-trigger:hover {
+        border-color: #CBD5E1;
+        background-color: #F8FAFC;
+    }
+
+    .custom-popup-dropdown.open .custom-popup-dropdown-trigger,
+    .custom-popup-dropdown-trigger:focus {
+        border-color: #3B7DFD;
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+        background-color: #ffffff;
+    }
+
+    .custom-popup-dropdown-trigger.disabled {
+        background-color: #F1F5F9;
+        color: #94A3B8;
+        cursor: not-allowed;
+        border-color: var(--border-color);
+    }
+
+    .custom-popup-dropdown-label {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--black);
+        font-weight: 400;
+        font-size: 14px;
+    }
+
+    .custom-popup-dropdown-label.placeholder {
+        color: #98A2B3;
+        font-weight: 400;
+    }
+
+    .custom-popup-dropdown-arrow {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #667085;
+        transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+        flex-shrink: 0;
+        margin-left: 8px;
+    }
+
+    .custom-popup-dropdown.open .custom-popup-dropdown-arrow {
+        transform: rotate(180deg);
+    }
+
+    .custom-popup-dropdown-menu {
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        right: 0;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+        z-index: 100050;
+        max-height: 200px;
+        overflow-y: auto;
+        padding: 6px;
+        box-sizing: border-box;
+        display: none;
+        animation: ddFadeDown 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .custom-popup-dropdown.open .custom-popup-dropdown-menu {
+        display: block;
+    }
+
+    @@keyframes ddFadeDown {
+        from {
+            opacity: 0;
+            transform: translateY(-6px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .custom-popup-dropdown-item {
+        padding: 9px 12px;
+        font-size: 14px;
+        color: #334155;
+        border-radius: 6px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        transition: background-color 0.12s ease, color 0.12s ease;
+        text-align: left;
+    }
+
+    .custom-popup-dropdown-item:hover {
+        background-color: rgba(59, 125, 253, 0.1) !important;
+        color: var(--theme-color, #3B7DFD) !important;
+    }
+
+    .custom-popup-dropdown-item.active {
+        background-color: rgba(59, 125, 253, 0.08);
+        color: #3B7DFD;
+        font-weight: 600;
+    }
+
+    .dd-item-text-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .dd-item-color {
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        display: inline-block;
+        flex-shrink: 0;
+    }
+
+    .custom-popup-dropdown-item .item-check {
+        display: none;
+        color: #3B7DFD;
+    }
+
+    .custom-popup-dropdown-item.active .item-check {
+        display: inline-flex;
+    }
+
+    .delete-field-help {
+        display: block;
+        font-size: 12px;
+        color: #98A2B3;
+        margin-top: 6px;
+        line-height: 1.4;
+    }
+
+    .delete-modal-actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .btn-delete-cancel,
+    .btn-delete-confirm {
+        flex: 1 1 0;
+        height: 44px;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        outline: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        transition: all 0.15s ease-in-out;
+        font-family: inherit;
+    }
+
+    .btn-delete-cancel {
+        background: #ffffff;
+        border: 1px solid #D0D5DD;
+        color: #344054;
+    }
+
+    .btn-delete-cancel:hover {
+        background: #F8FAFC;
+        border-color: #CBD5E1;
+        color: #0F172A;
+    }
+
+    .btn-delete-confirm {
+        background: #D92D20;
+        border: 1px solid #D92D20;
+        color: #ffffff;
+    }
+
+    .btn-delete-confirm:hover {
+        background: var(--white);
+        color:#D92D20;
+        border-color: #D92D20;
+    }
+
+    .btn-delete-confirm:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    /* Responsive */
+    @@media (max-width: 768px) {
+        .projects-page-wrap {
+            padding: 14px 16px 28px 16px;
+        }
+        .projects-top-header {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 12px;
+        }
+        .projects-top-right {
+            width: 100%;
+            justify-content: space-between;
+        }
+        .project-search-box {
+            flex: 1;
+        }
+        .modal-form-row {
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+    }
+</style>
+
+<main class="projects-page-wrap">
+    @Html.AntiForgeryToken()
+
+    <!-- Top Breadcrumb & Actions Bar -->
+    <div class="projects-top-header">
+        <div class="projects-breadcrumb-wrap">
+            <span class="projects-breadcrumb-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none" style="flex-shrink: 0;">
+                    <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+            </span>
+            <div class="projects-breadcrumb">
+                <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+                <span class="bc-chevron">&rsaquo;</span>
+                <span>Settings</span>
+                <span class="bc-chevron">&rsaquo;</span>
+                <span class="projects-bc-badge">Projects</span>
+            </div>
+        </div>
+
+        <div class="projects-top-right">
+            <!-- Search Project Box -->
+            <div class="project-search-box">
+                <span class="project-search-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 20 20" fill="none">
+                        <path d="M17.5 17.5L13.875 13.875M15.8333 9.16667C15.8333 12.8486 12.8486 15.8333 9.16667 15.8333C5.48477 15.8333 2.5 12.8486 2.5 9.16667C2.5 5.48477 5.48477 2.5 9.16667 2.5C12.8486 2.5 15.8333 5.48477 15.8333 9.16667Z" stroke="#64748B" stroke-width="1.67" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <input type="text" id="projectSearchInput" class="project-search-input" placeholder="Search project..." autocomplete="off" />
+            </div>
+
+            <!-- Add New Project Button -->
+            <a href="@Url.Action("New", "ProjectSettings")" class="btn-add-new-project" id="btnAddNewProject">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Add New Project</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- Main Table Card -->
+    <div class="projects-table-card">
+        <div class="projects-table-container">
+            <table class="projects-custom-table" id="projectsTable">
+                <thead>
+                    <tr>
+                        <th style="width: 16%;">PROJECT</th>
+                        <th style="width: 44%;">DESCRIPTION</th>
+                        <th style="width: 10%;">TICKETS</th>
+                        <th style="width: 12%;">PROJECT COLOR</th>
+                        <th style="width: 10%;">DISPLAY ORDER</th>
+                        <th style="width: 8%;" class="th-actions">ACTIONS</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (orderedList.Any())
+                    {
+                        foreach (var item in orderedList)
+                        {
+                            var projName = item.Project.ProjectName ?? "";
+                            var projDesc = item.Project.ProjectDescription ?? "";
+                            var projColor = item.Project.ProjectColor;
+                            var editUrl = Url.Action("Edit", "ProjectSettings", new { projectId = item.Project.ProjectId });
+
+                            <tr class="project-data-row" 
+                                data-project-id="@item.Project.ProjectId"
+                                data-name="@projName.ToLower()" 
+                                data-desc="@projDesc.ToLower()">
+                                <td class="td-project-name">
+                                    <div class="td-project-name-content">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="@(string.IsNullOrEmpty(projColor) ? "#64748B" : projColor)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                                            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                                        </svg>
+                                        <span>@projName</span>
+                                    </div>
+                                </td>
+                                <td class="td-description">
+                                    @(string.IsNullOrWhiteSpace(projDesc) ? "-" : projDesc)
+                                </td>
+                                <td class="td-tickets">
+                                    @item.NumberOfTickets
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrEmpty(projColor))
+                                    {
+                                        <span class="project-color-swatch" style="background-color: @projColor;" title="@projColor"></span>
+                                    }
+                                    else
+                                    {
+                                        <span class="project-color-empty" title="No color set"></span>
+                                    }
+                                </td>
+                                <td class="td-display-order">
+                                    @item.Project.DisplayOrder
+                                </td>
+                                <td>
+                                    <div class="td-actions-wrap">
+                                        <!-- Edit Action Button (Opens Modal) -->
+                                        <button type="button" class="btn-row-action btn-action-edit" title="Edit project"
+                                                data-project-id="@item.Project.ProjectId"
+                                                data-name="@projName"
+                                                data-desc="@projDesc"
+                                                data-color="@(string.IsNullOrEmpty(projColor) ? "var(--theme-color)" : projColor)"
+                                                data-order="@item.Project.DisplayOrder">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="13" viewBox="0 0 14 13" fill="none">
+                                                <path d="M12.7083 12.1548H8.125M0.625 12.1548L4.16667 11.3215L11.9107 3.57742C12.2362 3.25197 12.2362 2.72434 11.9107 2.3989L10.3809 0.869081C10.0555 0.54364 9.52783 0.54364 9.20242 0.869081L1.45833 8.61316L0.625 12.1548Z" stroke="#475569" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                                            </svg>
+                                        </button>
+
+                                        <!-- Delete Action Button (Opens Modal) -->
+                                        <button type="button" class="btn-row-action btn-action-delete" title="Delete project"
+                                                data-project-id="@item.Project.ProjectId"
+                                                data-name="@projName">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="14" viewBox="0 0 13 14" fill="none">
+                                                <path d="M2.08333 3.125L2.78429 11.1861C2.85918 12.0473 3.58018 12.7083 4.44469 12.7083H8.472C9.3365 12.7083 10.0575 12.0473 10.1323 11.1861L10.8333 3.125M4.58333 2.91667V2.29167C4.58333 1.37119 5.3295 0.625 6.25 0.625H6.66667C7.58717 0.625 8.33333 1.37119 8.33333 2.29167V2.91667M0.625 3.125H12.2917" stroke="#475569" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr id="noProjectsRow" style="display: none;">
+                        <td colspan="6" style="text-align: center; padding: 36px 20px; color: #94A3B8; font-style: italic;">
+                            No matching projects found.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Table Footer Pagination Bar -->
+        <div class="projects-table-footer">
+            <div class="projects-footer-info">
+                Showing <strong id="projectStartCount">1</strong> to <strong id="projectEndCount">@Math.Min(14, totalProjects)</strong> of <strong id="projectTotalCount">@totalProjects</strong> projects
+            </div>
+
+            <div class="projects-footer-controls">
+                <div class="rows-per-page-wrap">
+                    <span>Rows per page:</span>
+                    <div class="rows-select-container">
+                        <select id="projectRowsPerPage" class="rows-per-page-select">
+                            <option value="14" selected>14</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="all">All</option>
+                        </select>
+                        <i class="fa fa-angle-down"></i>
+                    </div>
+                </div>
+
+                <div class="projects-pagination" id="projectPaginationButtons">
+                    <!-- Dynamic Pagination Rendered via Javascript -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create / Edit Project Modal Dialog Matching User's Screenshot -->
+    <div id="editProjectModal" class="project-modal-backdrop" style="display: none;">
+        <div class="project-modal-dialog">
+            <div class="project-modal-header">
+                <h3 class="project-modal-title" id="modalProjectTitle">Create a New Project</h3>
+                <button type="button" class="project-modal-close" id="btnCloseEditModal" aria-label="Close">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <form id="editProjectModalForm">
+                <input type="hidden" id="modalProjectId" name="ProjectId" />
+                <div class="project-modal-body">
+                    <div class="modal-form-group">
+                        <label for="modalProjectName" class="modal-form-label">Project Name</label>
+                        <input type="text" id="modalProjectName" name="ProjectName" class="modal-form-control" placeholder="Enter project name" required autocomplete="off" />
+                    </div>
+
+                    <div class="modal-form-group">
+                        <label for="modalProjectDesc" class="modal-form-label">Project Description</label>
+                        <input type="text" id="modalProjectDesc" name="ProjectDescription" class="modal-form-control" placeholder="Enter project description" autocomplete="off" />
+                    </div>
+
+                    <div class="modal-form-row" id="modalFormColorOrderRow">
+                        <!-- Left: Color -->
+                        <div class="modal-form-col" id="modalColorCol" style="position: relative;">
+                            <label for="modalProjectColor" class="modal-form-label">Color</label>
+                            <div class="modal-color-input-wrap" id="modalColorInputWrap" title="Click to choose color" tabindex="0">
+                                <span class="modal-color-swatch-box" id="modalColorSwatchBox"></span>
+                                <input type="hidden" id="modalProjectColor" name="ProjectColor" value="#3B7DFD" />
+                            </div>
+
+                            <!-- Custom Modern Color Picker Popover (Matches Figma / Sketch Style) -->
+                            <div class="custom-color-picker-popover" id="customColorPickerPopover" style="display: none;">
+                                <!-- 2D Saturation / Value Canvas -->
+                                <div class="cp-sat-val-area" id="cpSatValArea">
+                                    <div class="cp-sat-layer"></div>
+                                    <div class="cp-val-layer"></div>
+                                    <div class="cp-sat-val-pointer" id="cpSatValPointer"></div>
+                                </div>
+
+                                <!-- Hue Slider Track -->
+                                <div class="cp-slider-track cp-hue-slider" id="cpHueSlider">
+                                    <div class="cp-slider-thumb" id="cpHueThumb"></div>
+                                </div>
+
+                                <!-- Alpha / Opacity Slider Track -->
+                                <div class="cp-slider-track cp-alpha-slider" id="cpAlphaSlider">
+                                    <div class="cp-alpha-gradient" id="cpAlphaGradient"></div>
+                                    <div class="cp-slider-thumb cp-alpha-thumb" id="cpAlphaThumb"></div>
+                                </div>
+
+                                <!-- Bottom Controls Row -->
+                                <div class="cp-inputs-row">
+                                    <div class="cp-format-btn">
+                                        <span>Hex</span>
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                            <polyline points="7 15 12 20 17 15"></polyline>
+                                            <polyline points="7 9 12 4 17 9"></polyline>
+                                        </svg>
+                                    </div>
+                                    <div class="cp-hex-input-wrap">
+                                        <span class="cp-hex-prefix">#</span>
+                                        <input type="text" id="cpHexInput" class="cp-hex-input" maxlength="6" value="3B7DFD" spellcheck="false" autocomplete="off" />
+                                    </div>
+                                    <div class="cp-alpha-input-wrap">
+                                        <input type="text" id="cpAlphaInput" class="cp-alpha-input" value="100%" readonly />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right: Display Order (Shown in Edit Project only) -->
+                        <div class="modal-form-col" id="modalDisplayOrderCol">
+                            <label for="modalDisplayOrder" class="modal-form-label">Display Order</label>
+                            <input type="number" id="modalDisplayOrder" name="DisplayOrder" class="modal-form-control" min="1" step="1" value="1" placeholder="1" autocomplete="off" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="project-modal-footer">
+                    <button type="button" class="btn-modal-cancel" id="btnCancelEditModal">Cancel</button>
+                    <button type="submit" class="btn-modal-save" id="btnSaveEditModal">Save Project</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Delete Project Confirmation Modal Matching User's Design -->
+    <div id="deleteProjectModal" class="project-modal-backdrop" style="display: none;">
+        <div class="delete-project-modal-dialog">
+            <!-- Trash Icon in Soft Red/Pink Circle Badge -->
+            <div class="delete-modal-icon-wrap">
+                <div class="delete-modal-icon-circle">
+                    <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M35.75 10.0834L34.6138 28.4627C34.3236 33.1585 34.1784 35.5064 33.0014 37.1945C32.4194 38.029 31.6702 38.7334 30.8013 39.2627C29.0439 40.3334 26.6915 40.3334 21.9867 40.3334C17.2757 40.3334 14.9202 40.3334 13.1616 39.2607C12.2921 38.7304 11.5427 38.0248 10.9609 37.1889C9.78427 35.4981 9.64233 33.1469 9.35845 28.4445L8.25 10.0834" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                        <path d="M5.5 10.0833H38.5M29.4355 10.0833L28.1839 7.50146C27.3526 5.78643 26.9369 4.92892 26.2198 4.3941C26.0608 4.27548 25.8923 4.16995 25.7162 4.07858C24.9222 3.66663 23.9692 3.66663 22.0633 3.66663C20.1095 3.66663 19.1326 3.66663 18.3254 4.09585C18.1465 4.19097 17.9758 4.30077 17.815 4.4241C17.0897 4.98058 16.6845 5.86947 15.8741 7.64726L14.7637 10.0833" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                        <path d="M17.4167 30.25L17.4167 19.25" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                        <path d="M26.5833 30.25L26.5833 19.25" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                    </svg>
+                </div>
+            </div>
+
+            <h3 class="delete-modal-title">Confirm Project Deletion?</h3>
+            <p class="delete-modal-subtitle">
+                Are you sure you want to delete this project?<br />
+                This action cannot be undone.
+            </p>
+
+            <form id="deleteProjectForm">
+                <input type="hidden" id="deleteProjectId" name="projectId" />
+                <input type="hidden" id="deleteReassignSelect" name="reassignTo" />
+                
+                <div class="delete-modal-field">
+                    <label class="delete-field-label">Reassign Tickets To Project</label>
+                    <div class="custom-popup-dropdown" id="deleteCustomDropdown">
+                        <button type="button" class="custom-popup-dropdown-trigger" id="deleteDropdownTrigger">
+                            <span class="custom-popup-dropdown-label placeholder" id="deleteDropdownLabel">Select project</span>
+                            <span class="custom-popup-dropdown-arrow">
+                                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="6 9 12 15 18 9"></polyline>
+                                </svg>
+                            </span>
+                        </button>
+                        <div class="custom-popup-dropdown-menu" id="deleteDropdownMenu">
+                            <!-- Populated dynamically with available projects -->
+                        </div>
+                    </div>
+                    <span class="delete-field-help" id="deleteFieldHelp">All tickets in this project will be reassigned to the selected project.</span>
+                </div>
+
+                <div class="delete-modal-actions">
+                    <button type="button" class="btn-delete-cancel" id="btnCancelDeleteModal">Cancel</button>
+                    <button type="submit" class="btn-delete-confirm" id="btnConfirmDeleteModal">Delete</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>

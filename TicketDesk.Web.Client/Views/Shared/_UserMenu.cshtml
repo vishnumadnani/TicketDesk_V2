@@ -1,0 +1,264 @@
+﻿@using TicketDesk.Localization.Views.Shared
+@using TicketDesk.Web.Identity
+
+<style>
+    .kira-user-dropdown {
+        position: relative !important;
+    }
+    .kira-user-nav-item,
+    .kira-user-nav-item:hover,
+    .kira-user-nav-item:focus,
+    .kira-user-nav-item:active,
+    .open > .kira-user-nav-item,
+    .open > .kira-user-nav-item:hover,
+    .open > .kira-user-nav-item:focus,
+    .open > .kira-user-nav-item:active,
+    #mainNav .navbar-nav > li.kira-user-dropdown > a,
+    #mainNav .navbar-nav > li.kira-user-dropdown.open > a,
+    #mainNav .navbar-nav > li.kira-user-dropdown > a:hover,
+    #mainNav .navbar-nav > li.kira-user-dropdown > a:focus,
+    #mainNav .navbar-nav > li.kira-user-dropdown.open > a:hover,
+    #mainNav .navbar-nav > li.kira-user-dropdown.open > a:focus {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 4px 6px !important;
+        text-decoration: none !important;
+        cursor: pointer;
+        border-radius: 8px;
+        background: transparent !important;
+        background-color: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        outline: none !important;
+    }
+    .kira-avatar-circle {
+        width: 35px;
+        height: 35px;
+        border-radius: 50%;
+        background-color: var(--indigo, #6366f1);
+        color: var(--white, #ffffff);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 14px;
+        flex-shrink: 0;
+    }
+    .kira-user-info {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.2;
+        text-align: left;
+    }
+    .kira-user-name {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--white, #ffffff);
+        margin-bottom: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 120px;
+    }
+    .kira-user-role {
+        font-size: 12px;
+        color: var(--text-light, #94a3b8);
+        white-space: nowrap;
+    }
+    .kira-user-dropdown-menu {
+        position: absolute !important;
+        top: calc(100% + 8px) !important;
+        right: 0 !important;
+        left: auto !important;
+        min-width: 180px !important;
+        padding: 6px !important;
+        background-color: #ffffff !important;
+        border-radius: 12px !important;
+        border: 1px solid var(--border-color, #e2e8f0) !important;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08) !important;
+        margin: 0 !important;
+        z-index: 1060 !important;
+        list-style: none !important;
+    }
+    .kira-user-dropdown-menu > li {
+        margin: 0 !important;
+        padding: 0 !important;
+        display: block !important;
+        width: 100% !important;
+    }
+    .kira-user-dropdown-menu > li > a {
+        display: flex !important;
+        align-items: center !important;
+        padding: 9px 14px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        color: #1e293b !important;
+        border-radius: 8px !important;
+        background: transparent !important;
+        border: none !important;
+        transition: all 0.15s ease-in-out !important;
+        text-decoration: none !important;
+        line-height: 1.4 !important;
+        white-space: nowrap !important;
+    }
+    .kira-user-dropdown-menu > li > a:hover,
+    .kira-user-dropdown-menu > li > a:focus {
+        background-color: rgba(59, 125, 253, 0.1) !important;
+        color: var(--theme-color, #3B7DFD) !important;
+    }
+    .kira-logout-btn,
+    .kira-logout-btn:focus,
+    .kira-logout-btn:active,
+    #mainNav .navbar-nav > li > a.kira-logout-btn,
+    #mainNav .navbar-nav > li > a.kira-logout-btn:focus,
+    #mainNav .navbar-nav > li > a.kira-logout-btn:active,
+    #mainNav .navbar-nav > li.open > a.kira-logout-btn,
+    #mainNav .navbar-nav > li.dropdown.open > a.kira-logout-btn {
+        color: var(--white, #ffffff) !important;
+        background: transparent !important;
+        background-color: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        outline: none !important;
+        padding: 6px 8px !important;
+        border-radius: 8px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        cursor: pointer !important;
+        text-decoration: none !important;
+        flex-shrink: 0 !important;
+        transition: all 0.15s ease-in-out !important;
+    }
+    .kira-logout-btn:hover,
+    #mainNav .navbar-nav > li > a.kira-logout-btn:hover {
+        background-color: rgba(255, 255, 255, 0.15) !important;
+        color: var(--white, #ffffff) !important;
+    }
+    .kira-logout-btn:active,
+    #mainNav .navbar-nav > li > a.kira-logout-btn:active {
+        transform: scale(0.95);
+    }
+    .kira-logout-btn svg,
+    .kira-logout-btn svg path,
+    .kira-logout-btn svg polyline,
+    .kira-logout-btn svg line {
+        stroke: #ffffff !important;
+    }
+
+    @@media (max-width: 1199px) {
+        .kira-user-role {
+            display: none !important;
+        }
+    }
+    @@media (max-width: 860px) {
+        .kira-user-info {
+            display: none !important;
+        }
+        .kira-user-nav-item {
+            padding: 2px;
+            gap: 0;
+        }
+        .kira-avatar-circle {
+            width: 32px;
+            height: 32px;
+            font-size: 13px;
+        }
+        .kira-logout-btn {
+            padding: 4px 6px !important;
+            margin-left: 2px;
+        }
+    }
+</style>
+
+@{
+    var userDisplayName = User.Identity.IsAuthenticated ? User.Identity.GetUserDisplayName() : _Layout.Account;
+    var userInitial = !string.IsNullOrWhiteSpace(userDisplayName) ? userDisplayName.Substring(0, 1).ToUpper() : "U";
+    var _claimsPrincipal = User as System.Security.Claims.ClaimsPrincipal;
+    var _userIdClaim = _claimsPrincipal != null ? _claimsPrincipal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) : null;
+    var _userId = _userIdClaim != null ? _userIdClaim.Value : null;
+    var _userName = User.Identity.Name;
+
+}
+
+@if (User.Identity.IsAuthenticated)
+{
+    <li class="dropdown kira-user-dropdown">
+        <a href="javascript:void(0);" class="dropdown-toggle kira-user-nav-item" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">
+            <div class="kira-avatar-circle">
+                @userInitial
+            </div>
+            <div class="kira-user-info hidden-xs">
+                <span class="kira-user-name">@userDisplayName</span>
+                @{
+                    // TODO: Added By Vishnu 29-10-2026 - Show dynamic user designation instead of hardcoded text
+                    var _userManager = DependencyResolver.Current.GetService<TicketDesk.Web.Identity.TicketDeskUserManager>();
+                    var _currentUserInfo = !string.IsNullOrEmpty(_userId) && _userManager != null ? _userManager.GetUserInfo(_userId) : null;
+                    var userDesignation = !string.IsNullOrWhiteSpace(_currentUserInfo != null ? _currentUserInfo.DesignationName : null) 
+                        ? _currentUserInfo.DesignationName 
+                        : (User.IsInRole("Admin") || User.IsInRole("TdAdministrators") ? "Administrator" : "Team Member");
+                }
+                <span class="kira-user-role">@userDesignation</span>
+            </div>
+        </a>
+        <ul class="dropdown-menu dropdown-menu-right kira-user-dropdown-menu" role="menu">
+            <li>
+                <a href="@Url.Action("EditProfile", "Account", new { area = "" })">
+                    Edit Profile
+                </a>
+            </li>
+            <li>
+                <a href="javascript:void(0);" onclick="openDailySummaryModal();">
+                    <i class="fa fa-clipboard-check" style="margin-right: 6px; color: #3B7DFD;"></i> Daily Summary
+                </a>
+            </li>
+            <li>
+                <a href="@Url.Action("ChangePassword", "Account", new { area = "" })">
+                    Change Password
+                </a>
+            </li>
+            @{
+                var _tdAccMgr = DependencyResolver.Current.GetService<TicketDesk.Web.Identity.TicketDeskAccountManager>();
+                bool _canViewLeaveApps = _userId != null && _tdAccMgr != null && _tdAccMgr.HasPermission(_userId, "LeaveManagement", "LeaveApplications", true);
+            }
+            @if (_canViewLeaveApps)
+            {
+                <li>
+                    <a href="@Url.Action("LeaveApplications", "LeaveManagement", new { area = "" })">
+                        Leave Applications
+                    </a>
+                </li>
+            }
+            
+                <li>
+                    <a href="@Url.Content("~/Content/pdfs/IT_Rules.pdf")" target="_blank">
+                        Policy
+                    </a>
+                </li>
+            
+
+        </ul>
+    </li>
+    <li class="kira-logout-li" style="display: flex; align-items: center;">
+        <a href="@Url.Action("SignOut", "User", new { area = "" })" class="kira-logout-btn" title="Sign Out" id="headerSignOutBtn">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                <polyline points="16 17 21 12 16 7"></polyline>
+                <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+        </a>
+    </li>
+}
+else
+{
+    <li>
+        <div style="padding: 10px 15px; display: flex; align-items: center; gap: 8px;">
+            @if (ApplicationConfig.RegisterEnabled)
+            {
+                @Html.ActionLink(@_Layout.Register, "Register", "User", null, new { id = "registerLink", @class = "btn btn-xs btn-default", style = "border-radius: 6px; font-weight: 600;" })
+            }
+            @Html.ActionLink(@_Layout.SignIn, "SignIn", "User", null, new { id = "loginLink", @class = "btn btn-xs btn-primary", style = "background-color: #3B7DFD; border-color: #3B7DFD; border-radius: 6px; font-weight: 600;" })
+        </div>
+    </li>
+}

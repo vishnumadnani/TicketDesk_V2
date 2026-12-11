@@ -1,0 +1,776 @@
+@*
+      TicketDesk - Attribution notice
+      Contributor(s):
+
+           Stephen Redd (https://github.com/stephenredd)
+           Wootz (https://github.com/Wootz)
+           Ashley Medway (https://github.com/AshleyMedway)
+
+      This file is distributed under the terms of the Microsoft Public
+      License (Ms-PL). See http://opensource.org/licenses/MS-PL
+      for the complete terms of use.
+
+      For any distribution that contains code from this file, this notice of
+      attribution must remain intact, and a copy of the license must be
+      provided to the recipient.
+*@
+@using TicketDesk.Localization.Views.Ticket
+@using System.Configuration
+@using TicketDesk.Domain.Model
+@model Ticket
+
+@section title { Create Ticket }
+
+@section styles
+{
+    @Styles.Render("~/content/editor")
+    @Styles.Render("~/content/select2")
+    @Styles.Render("~/content/summernote")
+    @Styles.Render("~/content/datepicker")
+
+    <style>
+        /* Viewport Container */
+        .td-viewport-container {
+            width: 98% !important;
+            max-width: 1600px !important;
+            margin: 12px auto 24px auto !important;
+            padding: 0 !important;
+        }
+
+        .td-main-split {
+            display: flex;
+            gap: 16px;
+            align-items: stretch !important;
+        }
+
+        .td-pane-left {
+            flex: 1 1 58%;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            min-width: 0;
+        }
+
+        .td-pane-right {
+            flex: 1 1 42%;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            min-width: 0;
+        }
+
+        .td-card-details {
+            flex: 1 1 auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+        }
+
+        .td-card-details .td-form-group {
+            flex: 1 1 auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+        }
+
+        .td-card-details .wmd-panel,
+        .td-card-details .tabbable,
+        .td-card-details .tab-content,
+        .td-card-details .tab-pane {
+            height: 100% !important;
+            display: flex !important;
+            flex-direction: column !important;
+            flex: 1 1 auto !important;
+        }
+
+        /* SECTION CARDS: 1PX SOLID THEME BORDER (#454899) ON ALL 4 SECTION BOXES */
+        .td-card {
+            background: #f8fafc !important;
+            border: 1px solid #454899 !important;
+            border-radius: 12px !important;
+            padding: 16px 18px !important;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03) !important;
+            overflow: hidden !important;
+        }
+
+        /* Section Titles: Clean Text with Light Grey Divider */
+        .td-card-title {
+            font-size: 16.5px !important;
+            font-weight: 700 !important;
+            color: #1e293b !important;
+            margin: 0 0 12px 0;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #e2e8f0;
+            display: block;
+        }
+
+        .td-form-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px 14px;
+        }
+
+        .td-col-span-3 {
+            grid-column: span 3;
+        }
+
+        .td-col-span-2 {
+            grid-column: span 2;
+        }
+
+        .td-form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            position: relative;
+            min-width: 0;
+        }
+
+        /* LABELS & FONT SIZE */
+        .td-form-group label {
+            font-size: 14.5px !important;
+            font-weight: 600 !important;
+            color: #334155 !important;
+            margin-bottom: 2px !important;
+            white-space: nowrap;
+        }
+
+        .td-required-star {
+            color: #ef4444 !important;
+            font-weight: 700;
+            margin-left: 2px;
+        }
+
+        /* INPUT FIELDS & DROPDOWNS: DEFAULT CLEAN GREY BORDER (#d1d5db) */
+        input.form-control,
+        select.form-control,
+        select.td-select,
+        textarea.form-control,
+        .input-sm,
+        .td-form-group input,
+        .td-form-group select,
+        .td-form-group textarea,
+        .select2-container .select2-choice,
+        .select2-container.select2-drop-above .select2-choice,
+        .select2-container-active .select2-choice,
+        .select2-dropdown-open .select2-choice,
+        a.select2-choice,
+        .select2-choice,
+        .select2-container-multi .select2-choices {
+            height: 38px !important;
+            line-height: 26px !important;
+            border: 1px solid #d1d5db !important;
+            border-color: #d1d5db !important;
+            border-radius: 8px !important;
+            color: #333333 !important;
+            padding: 5px 12px !important;
+            font-size: 14.5px !important;
+            background-color: #ffffff !important;
+            background-image: none !important;
+            box-shadow: none !important;
+            width: 100% !important;
+            outline: none !important;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out !important;
+            vertical-align: middle !important;
+        }
+
+        .select2-container .select2-choice,
+        a.select2-choice {
+            display: flex !important;
+            align-items: center !important;
+            background: #ffffff !important;
+        }
+
+        .select2-container .select2-choice .select2-arrow {
+            background: transparent !important;
+            border-left: none !important;
+        }
+
+        /* Focus State: Soft Default Grey Focus without colored blue border */
+        input.form-control:focus,
+        select.form-control:focus,
+        select.td-select:focus,
+        textarea.form-control:focus,
+        .td-form-group input:focus,
+        .td-form-group select:focus,
+        .td-form-group textarea:focus,
+        .select2-container-active .select2-choice,
+        a.select2-choice.select2-focused,
+        .select2-container-multi.select2-container-active .select2-choices {
+            border: 1px solid #94a3b8 !important;
+            border-color: #94a3b8 !important;
+            box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.15) !important;
+        }
+
+        /* TAGS INPUT SELECT2 FIX */
+        #ticketTags.select2-offscreen {
+            display: none !important;
+            position: absolute !important;
+            left: -9999px !important;
+        }
+        .select2-container-multi {
+            width: 100% !important;
+        }
+        .select2-container-multi .select2-choices {
+            min-height: 38px !important;
+            padding: 3px 6px !important;
+        }
+        .select2-container-multi .select2-choices .select2-search-field {
+            width: 100% !important;
+        }
+        .select2-container-multi .select2-choices .select2-search-field input {
+            height: 28px !important;
+            width: 100% !important;
+            padding: 2px 4px !important;
+            font-size: 14.5px !important;
+            color: #333333 !important;
+            font-family: inherit !important;
+            border: none !important;
+            background: transparent !important;
+            box-shadow: none !important;
+        }
+        .select2-container-multi .select2-choices .select2-search-choice {
+            background-color: #f1f5f9 !important;
+            border: 1px solid #d1d5db !important;
+            color: #334155 !important;
+            font-weight: 600 !important;
+            font-size: 13px !important;
+            border-radius: 6px !important;
+            padding: 3px 6px 3px 18px !important;
+            margin: 3px 0 3px 5px !important;
+            box-shadow: none !important;
+        }
+        .select2-drop {
+            border: 1px solid #d1d5db !important;
+            border-radius: 8px !important;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1) !important;
+        }
+        .select2-drop-active {
+            border: 1px solid #94a3b8 !important;
+        }
+
+        /* Editors - Standard Non-Colored Grey Border */
+        .note-editor {
+            border: 1px solid #d1d5db !important;
+            border-radius: 10px !important;
+            background: #ffffff !important;
+            overflow: hidden;
+            box-shadow: none !important;
+        }
+        .note-editor .note-toolbar {
+            background-color: #f8fafc !important;
+            border-bottom: 1px solid #d1d5db !important;
+            padding: 4px 8px !important;
+        }
+        .note-editor .note-editable {
+            min-height: 180px !important;
+            height: 240px !important;
+            padding: 10px !important;
+            font-size: 14.5px !important;
+            color: #333333 !important;
+            background: #ffffff !important;
+            resize: vertical !important;
+        }
+        textarea.wmd-input,
+        #wmd-input-ticketDetails,
+        .wmd-preview {
+            border: 1px solid #d1d5db !important;
+            border-radius: 8px !important;
+            height: 240px !important;
+            min-height: 180px !important;
+            font-size: 14.5px !important;
+            color: #333333 !important;
+            background: #ffffff !important;
+            resize: vertical !important;
+        }
+
+        /* Dropzone - Standard Non-Colored Grey dashed border */
+        .dropzone {
+            border: 2px dashed #d1d5db !important;
+            border-radius: 10px !important;
+            background: #ffffff !important;
+            padding: 20px 14px !important;
+            text-align: center;
+            min-height: 105px !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            cursor: pointer !important;
+        }
+        .dropzone * {
+            cursor: pointer !important;
+        }
+        .dropzone .dz-message {
+            color: #454899;
+            font-weight: 600;
+            font-size: 13.5px;
+            margin: 0;
+        }
+
+        /* Bottom Action Bar - REMOVED TOP HORIZONTAL DIVIDER */
+        .td-bottom-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 16px;
+            padding-top: 0 !important;
+            border-top: none !important;
+        }
+
+        .btn-create-submit {
+            background-color: #584eab !important;
+            color: #ffffff !important;
+            border: none !important;
+            padding: 9px 28px !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            font-size: 14.5px !important;
+            box-shadow: 0 2px 6px rgba(88, 78, 171, 0.3) !important;
+            transition: all 0.2s ease-in-out !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 8px !important;
+        }
+        .btn-create-submit:hover {
+            background-color: #454899 !important;
+            box-shadow: 0 4px 12px rgba(88, 78, 171, 0.4) !important;
+            transform: translateY(-1px);
+        }
+        .btn-create-back {
+            background-color: #ffffff !important;
+            color: #475569 !important;
+            border: 1px solid #cbd5e1 !important;
+            padding: 9px 20px !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            font-size: 14.5px !important;
+            text-decoration: none !important;
+            transition: all 0.2s ease-in-out !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 6px !important;
+        }
+        .btn-create-back:hover {
+            background-color: #f8fafc !important;
+            color: #1e293b !important;
+            border-color: #94a3b8 !important;
+        }
+
+        @@media (max-width: 991px) {
+            .td-main-split {
+                flex-direction: column;
+            }
+            .td-form-grid-3 {
+                grid-template-columns: 1fr;
+            }
+            .td-col-span-3, .td-col-span-2 {
+                grid-column: span 1;
+            }
+        }
+    </style>
+}
+
+@section scripts
+{
+    @Scripts.Render("~/bundles/select2")
+    @Scripts.Render("~/bundles/select2_locale_" + CultureHelper.GetCurrentCulture())
+    @Scripts.Render("~/bundles/markdown")
+    @Scripts.Render("~/bundles/summernote")
+    @Scripts.Render("~/bundles/summernote_locale_" + CultureHelper.GetCurrentCulture())
+    @Scripts.Render("~/bundles/editor")
+    @Scripts.Render("~/bundles/datepicker")
+
+    <script type="text/javascript">
+        (function () {
+            $.ajaxSetup({ cache: false });
+            var uploaderConfig = {
+                dropzoneUploadUrl: '@Url.Action("Upload", "File")',
+                getAttachmentsUrl: '@Url.Action("GetAttachmentsInfo", "File")',
+                deleteFileUrl: '@Url.Action("Delete", "File")',
+                defaultThumbnailUrl: '@Url.Content("~/content/images/general-file.png")',
+                ticketId: null
+            };
+            var tagsConfig = {
+                tagAutoCompleteUrl: '@Url.Action("TagList", "AutoComplete")'
+            };
+            var detailsConfig = {
+                isHtml: @(Model.IsHtml ? "true" : "false")
+                };
+            window.ticketTags.activate(tagsConfig);
+            window.ticketDetails.activate(detailsConfig);
+            window.ticketFileUploader.activate(uploaderConfig);
+
+            if (window.ticketHolidayDatePicker) {
+                window.ticketHolidayDatePicker.init("#DueDateAsString");
+            }
+            $("#TargetDateAsString").datepicker({ autoclose: true, clearBtn: true, todayBtn: "linked", startDate: "0d", format: "dd/mm/yyyy"  });
+            $("#ReceivedDateAsString").datepicker({ autoclose: true, clearBtn: true, todayBtn: "linked", format: "dd/mm/yyyy"  });
+            $("#ResolutionDateAsString").datepicker({ autoclose: true, clearBtn: true, todayBtn: "linked", startDate: "0d", format: "dd/mm/yyyy" });
+        })();
+    </script>
+}
+
+@section TicketCategoryList {
+    <div>
+        <span class="text-center"></span>
+    </div>
+}
+
+<main class="td-viewport-container">
+    @using (Html.BeginForm("New", "Ticket", null, FormMethod.Post, new { @class = "form-horizontal" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.HiddenFor(model => model.IsHtml)
+        <input type="hidden" name="tempId" value="@ViewBag.TempId" />
+
+        <!-- PAGE TITLE -->
+        <h2 style="font-size: 20px; font-weight: 700; color: #1e293b; margin: 0 0 14px 0;">Create Ticket</h2>
+
+        @Html.ValidationSummary(true, New.UnableCreateTicket, new { @class = "alert alert-danger", style = "border-radius: 8px; margin-bottom: 12px; padding: 8px 14px; font-size: 13.5px;" })
+
+        <!-- Side-by-Side Split Viewport Container -->
+        <div class="td-main-split">
+            
+            <!-- LEFT PANE: Metadata & Options -->
+            <div class="td-pane-left">
+                
+                <!-- CARD 1: Basic Information -->
+                <div class="td-card">
+                    <div class="td-card-title">
+                        Basic & Task Information
+                    </div>
+                    <div class="td-form-grid-3">
+                        <!-- Project -->
+                        @if (ViewBag.IsMultiProject ?? false)
+                        {
+                            <div class="td-form-group">
+                                <label for="ProjectId">Project <span class="td-required-star">*</span></label>
+                                @Html.DropDownListFor(model => model.ProjectId, Model.GetProjectList((int?)ViewBag.SelectedProjectId), "Select Project", new { id = "ProjectId", @class = "form-control td-select", tabindex = 1 })
+                                @Html.ValidationMessageFor(model => model.ProjectId, "", new { @class = "text-danger" })
+                            </div>
+                        }
+                        else
+                        {
+                            @Html.HiddenFor(model => model.ProjectId)
+                        }
+
+                        <!-- Task Type -->
+                        <div class="td-form-group">
+                            <label for="TicketType">Task Type <span class="td-required-star">*</span></label>
+                            @Html.DropDownListFor(model => model.TicketType, Model.GetTicketTypeList(), "Select Task Type", new { id = "TicketType", @class = "form-control td-select", tabindex = 2 })
+                            @Html.ValidationMessageFor(model => model.TicketType, "", new { @class = "text-danger" })
+                        </div>
+
+                        <!-- Category -->
+                        <div class="td-form-group">
+                            <label for="Category">Category <span class="td-required-star">*</span></label>
+                            @Html.DropDownListFor(model => model.Category, Model.GetCategoryList(), "Select Category", new { id = "Category", @class = "form-control td-select", tabindex = 3 })
+                            @Html.ValidationMessageFor(model => model.Category, "", new { @class = "text-danger" })
+                        </div>
+
+                        <!-- Task Title (Spans 3 cols) -->
+                        <div class="td-form-group td-col-span-3">
+                            <label for="Title">Task Title <span class="td-required-star">*</span></label>
+                            @Html.TextBoxFor(model => model.Title, new { @class = "form-control input-sm task-title-input", placeholder = New.TicketTitle_Placeholder, tabindex = 4, autofocus = string.Empty })
+                            @Html.ValidationMessageFor(model => model.Title, "", new { @class = "text-danger" })
+                        </div>
+
+                        <!-- Module -->
+                        <div class="td-form-group">
+                            <label for="ModuleIDCombo">Module <span class="td-required-star">*</span></label>
+                            @Html.DropDownList("ModuleIDCombo", (SelectList)ViewBag.moduleList, "Select Module", new { id = "ModuleIDCombo", @class = "form-control td-select", tabindex = 5 })
+                            <input type="hidden" id="ModuleID" name="ModuleID" value="@Model.ModuleID" />
+                            @Html.ValidationMessageFor(model => model.ModuleID, "", new { @class = "text-danger" })
+                        </div>
+
+                        <!-- Priority -->
+                        @if (Model.AllowEditPriorityList())
+                        {
+                            <div class="td-form-group">
+                                <label for="Priority">Priority <span class="td-required-star">*</span></label>
+                                @Html.DropDownListFor(model => model.Priority, Model.GetPriorityList(), "Select Priority", new { id = "Priority", @class = "form-control td-select", tabindex = 6 })
+                                @Html.ValidationMessageFor(model => model.Priority, "", new { @class = "text-danger" })
+                            </div>
+                        }
+
+                        <!-- Parent Ticket -->
+                        @if (@ViewBag.HasSubTicket == true)
+                        {
+                            <div class="td-form-group">
+                                <label for="TicketIdCombo">Parent Ticket ID</label>
+                                @Html.DropDownListFor(m => m.ParentTicketId, (SelectList)ViewBag.TicketlistView, "Select Parent Ticket", new { id = "TicketIdCombo", @class = "form-control td-select", tabindex = 7 })
+                                @Html.ValidationMessageFor(model => model.TicketId, "", new { @class = "text-danger" })
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- CARD 2: Dates, Assignment & Tags -->
+                <div class="td-card">
+                    <div class="td-card-title">
+                        Dates, Assignment & Tags
+                    </div>
+                    <div class="td-form-grid-3">
+                        <!-- Approx Date -->
+                        <div class="td-form-group">
+                            <label for="DueDateAsString">Approx Date</label>
+                            @Html.TextBoxFor(model => model.DueDateAsString, new { @class = "form-control input-sm", tabindex = 8, placeholder = "DD/MM/YYYY" })
+                        </div>
+
+                        <!-- Received Date -->
+                        <div class="td-form-group">
+                            <label for="ReceivedDateAsString">Received Date</label>
+                            @Html.TextBoxFor(model => model.ReceivedDateAsString, new { @class = "form-control input-sm", tabindex = 9, placeholder = "DD/MM/YYYY" })
+                        </div>
+
+                        <!-- Resolution Date -->
+                        <div class="td-form-group">
+                            <label for="ResolutionDateAsString">Resolution Date</label>
+                            @Html.TextBoxFor(model => model.ResolutionDateAsString, new { @class = "form-control input-sm", tabindex = 10, placeholder = "DD/MM/YYYY" })
+                        </div>
+
+                        <!-- Est. Duration -->
+                        <div class="td-form-group">
+                            <label for="EstimatedDuration">Est. Duration</label>
+                            @Html.TextBoxFor(model => model.EstimatedDuration, new { @class = "form-control input-sm", tabindex = 11, placeholder = "e.g. 4h or 2d" })
+                        </div>
+
+                        <!-- Required By -->
+                        <div class="td-form-group">
+                            <label for="RequiredBy">Required by</label>
+                            @Html.TextBoxFor(model => model.RequiredBy, new { @class = "form-control input-sm", maxlength = "100", tabindex = 12, placeholder = "Person Name" })
+                        </div>
+
+                        <!-- Tags -->
+                        @if (Model.AllowEditTags())
+                        {
+                            <div class="td-form-group">
+                                <label for="ticketTags">Tags</label>
+                                @Html.TextBoxFor(m => m.TagList, new { id = "ticketTags", tabindex = 13 })
+                            </div>
+                        }
+
+                        <!-- Owner -->
+                        @if (Model.AllowSetOwner())
+                        {
+                            <div class="td-form-group">
+                                <label for="Owner">Owner</label>
+                                @Html.DropDownListFor(model => model.Owner, Model.GetOwnersList(), new { id = "Owner", @class = "form-control td-select", tabindex = 14 })
+                            </div>
+                        }
+
+                        <!-- Assigned To -->
+                        @if (Model.AllowSetAssigned())
+                        {
+                            <div class="td-form-group td-col-span-2">
+                                <label for="AssignedTo">Assigned To</label>
+                                @Html.DropDownListFor(model => model.AssignedTo, Model.GetAssignedToList(), new { id = "AssignedTo", @class = "form-control td-select", tabindex = 15 })
+                            </div>
+                        }
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- RIGHT PANE: Details & Attachments -->
+            <div class="td-pane-right">
+                
+                <!-- CARD 3: Details Editor -->
+                <div class="td-card td-card-details">
+                    <div class="td-card-title">
+                        Details <span class="td-required-star">*</span>
+                    </div>
+
+                    <div class="td-form-group">
+                        @if (Model.IsHtml)
+                        {
+                            <textarea id="wmd-input-ticketDetails" name="Details" data-val-required="*" data-val="true">@Model.Details</textarea>
+                            @Html.ValidationMessageFor(model => model.Details, "", new { @class = "text-danger" })
+                        }
+                        else
+                        {
+                            <div class="wmd-panel">
+                                <div class="tabbable tabs-below">
+                                    <div class="tab-content">
+                                        <div class="tab-pane fade in active" id="tab1">
+                                            <div id="wmd-button-bar-ticketDetails" style="display: inline-block"></div>
+                                            @Html.TextAreaFor(model => model.Details, new { id = "wmd-input-ticketDetails", @class = "wmd-input form-control", data_val_required = "*", data_val = "true", cols = "92", rows = "10", style = "height: 240px; resize: vertical !important;", tabindex = 16 })
+                                        </div>
+                                        <div class="tab-pane fade" id="tab2">
+                                            <div class="row" style="min-height: 25px;"></div>
+                                            <div id="wmd-preview-ticketDetails" class="wmd-panel wmd-preview form-control" style="height: 240px;"></div>
+                                        </div>
+                                    </div>
+                                    <ul class="nav nav-tabs navbar-right" style="margin-top: 4px;">
+                                        <li class="active"><a href="#tab1" data-toggle="tab"><i class="fa fa-edit"></i>&nbsp;@New.EditOption</a></li>
+                                        <li><a href="#tab2" data-toggle="tab"><i class="fa fa-eye"></i>&nbsp;@New.PreviewOption</a></li>
+                                    </ul>
+                                </div>
+                                @Html.ValidationMessageFor(model => model.Details, "", new { @class = "text-danger" })
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- CARD 4: File Attachments -->
+                <div class="td-card">
+                    <div class="td-card-title">
+                        Attachments
+                    </div>
+                    <div>
+                        @{
+                            var demoMode = ConfigurationManager.AppSettings["ticketdesk:DemoModeEnabled"] ?? "false";
+                            if (demoMode.Equals("true", StringComparison.InvariantCultureIgnoreCase))
+                            {
+                                <div class="alert alert-warning" style="margin:0; padding:8px 12px; font-size:12px;">
+                                    @Html.Raw(New.Attachment_Demo_Alert)
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="dropzone" id="attachmentsDropZone">
+                                    <div class="dz-message" data-dz-message><i class="fa fa-cloud-upload" style="font-size: 20px; vertical-align: middle; margin-right: 6px;"></i> @New.Attachment_Instructions</div>
+                                    <div class="dropzone-previews" id="dz-preview"></div>
+                                </div>
+                            }}
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- BOTTOM ACTION ROW: Create & Back Buttons at Bottom Left (No top border line) -->
+        <div class="td-bottom-actions">
+            <button type="submit" class="btn-create-submit" tabindex="17">
+                <i class="fa fa-check"></i> @New.SaveOption
+            </button>
+            @Html.ActionLink(New.BackOption, "Index", null, new { @class = "btn-create-back" })
+        </div>
+    }
+</main>
+
+<script>
+    $(document).ready(function () {
+
+        $("#ModuleIDCombo").on("change", function () {
+            var val = $(this).val();
+            if (val && typeof val === 'string' && val.indexOf('|') > -1) {
+                val = val.split('|')[0];
+            }
+            $("#ModuleID").val(val || "");
+        });
+
+        $("form").on("submit", function () {
+            var val = $("#ModuleIDCombo").val();
+            if (val && typeof val === 'string' && val.indexOf('|') > -1) {
+                val = val.split('|')[0];
+            }
+            if (val) {
+                $("#ModuleID").val(val);
+            }
+        });
+
+        // ====== PROJECT CHANGE EVENT ====== //
+        $("#ProjectId").on("change", function () {
+            var selectedProjectId = $(this).val();
+            var $moduleCombo = $("#ModuleIDCombo");
+            var $TicketIdCombo = $("#TicketIdCombo");
+
+            if (selectedProjectId) {
+                try {
+                    $.ajax({
+                        url: '@Url.Action("GetTicketList", "Ticket")',
+                        type: 'GET',
+                        dataType: 'json',
+                        data: { selectedProjectId: selectedProjectId },
+                        success: function (Data) {
+                            $TicketIdCombo.empty();
+                            $TicketIdCombo.append('<option value="">Select Parent Ticket</option>');
+                            $.each(Data, function (i, item) {
+                                $TicketIdCombo.append($("<option></option>").val(item.id).text(item.text));
+                            });
+                            $TicketIdCombo.trigger('change');
+                        },
+                        error: function (xhr, status, error) {
+                            console.log("AJAX Error:", status, xhr.status, xhr.responseText);
+                        }
+                    });
+                }
+                catch (E) {
+                    console.log("Error in ticket Ajax ", E);
+                }
+            }
+
+            if (selectedProjectId) {
+                try {
+                    $.ajax({
+                        url: '@Url.Action("GetModuleList", "Ticket")',
+                        type:'GET',
+                        data: {selectedProjectId: selectedProjectId},
+                        dataType: 'json',
+                        success: function (Data) {
+                            $moduleCombo.empty();
+                            $moduleCombo.append('<option value="">Select Module</option>');
+                            $.each(Data, function (i, item) {
+                                $moduleCombo.append($("<option></option>").val(item.id).text(item.text));
+                            });
+                            $moduleCombo.trigger('change');
+                        },
+                        error: function (xhr, status, error) {
+                            console.log("AJAX Error:", status, xhr.status, xhr.responseText);
+                        }
+                    });
+                }
+                catch (E) {
+                    console.log("Error In Module Ajax ", E);
+                }
+            }
+
+            $("#ModuleID").val("");
+            $moduleCombo.val("");
+
+            var $assignedTo = $("#AssignedTo");
+            if (!$assignedTo.length) return;
+
+            try {
+                $.ajax({
+                    url: '@Url.Action("GetAssignedToForProject", "Ticket")',
+                    type: "GET",
+                    data: { projectId: selectedProjectId },
+                    success: function (data) {
+                        $assignedTo.empty();
+                        var rawOpts = [];
+                        $.each(data, function (i, item) {
+                            var $opt = $("<option></option>").val(item.value).text(item.text);
+                            if (item.designation) {
+                                $opt.attr('data-designation', item.designation);
+                            }
+                            $assignedTo.append($opt);
+                            rawOpts.push({ val: item.value, text: item.text, designation: item.designation || "" });
+                        });
+                        $assignedTo.data('all-options', rawOpts);
+                        if (typeof window.filterAssignedToByTicketType === 'function') {
+                            window.filterAssignedToByTicketType();
+                        } else {
+                            $assignedTo.trigger('change');
+                        }
+                    },
+                    error: function () {
+                        console.error("Failed to load assigned-to list for project " + selectedProjectId);
+                    }
+                });
+            }
+            catch (E) {
+                console.error("Error loading AssignedTo list:", E);
+            }
+        });
+
+        $(document).on("change change.select2", "#TicketType", function () {
+            if (typeof window.filterAssignedToByTicketType === 'function') {
+                window.filterAssignedToByTicketType();
+            }
+        });
+    });
+</script>

@@ -1,0 +1,437 @@
+@*
+    TicketDesk - Attribution notice
+    Contributor(s):
+
+         Stephen Redd (https://github.com/stephenredd)
+
+    This file is distributed under the terms of the Microsoft Public
+    License (Ms-PL). See http://opensource.org/licenses/MS-PL
+    for the complete terms of use.
+
+    For any distribution that contains code from this file, this notice of
+    attribution must remain intact, and a copy of the license must be
+    provided to the recipient.
+*@
+@using TicketDesk.Localization.Views.TicketActivity
+
+@using TicketDesk.Domain
+@using TicketDesk.Domain.Model
+@model  Ticket
+@{ var activity = (TicketActivity)ViewBag.Activity;
+    var ajaxOptions = new AjaxOptions { UpdateTargetId = "activityPanel", OnBegin = "editTicket.beginActivity", OnSuccess = "editTicket.completeActivity", OnFailure = "editTicket.failActivity" }; }
+<style>
+    /* Compact Modern Activity Modal Styling */
+    .activity-modal-wrapper {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        padding: 0;
+        margin: 0;
+    }
+    .activity-form-group {
+        display: flex;
+        flex-direction: column;
+    }
+    .activity-input-control {
+        width: 100%;
+        height: 42px;
+        line-height: 40px;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        background: #ffffff;
+        padding: 0 14px;
+        font-size: 13.5px;
+        color: #0f172a;
+        outline: none;
+        box-shadow: none;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .activity-modal-wrapper select,
+    .activity-form-group select,
+    select.form-select-select2,
+    select.activity-select-control,
+    select.select2-offscreen {
+        display: none !important;
+        position: absolute !important;
+        left: -9999px !important;
+        width: 0 !important;
+        height: 0 !important;
+        border: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+    .activity-input-control:focus {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+    }
+    .activity-date-input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+    }
+    .activity-date-control {
+        width: 100%;
+        height: 42px;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        background: #ffffff;
+        padding: 0 40px 0 14px;
+        font-size: 13.5px;
+        color: #0f172a;
+        outline: none;
+        box-shadow: none;
+        cursor: pointer;
+    }
+    .activity-date-control:focus {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+    }
+    .activity-date-icon {
+        position: absolute;
+        right: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #94a3b8;
+        pointer-events: auto;
+    }
+    .activity-composer-box {
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background: #ffffff;
+        overflow: visible;
+        position: relative;
+        z-index: 50;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .activity-composer-box:focus-within {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+    }
+    .activity-composer-textarea {
+        width: 100%;
+        min-height: 90px;
+        max-height: 220px;
+        border: none;
+        outline: none;
+        padding: 12px 14px;
+        font-size: 13.5px;
+        color: #0f172a;
+        background: transparent;
+        overflow-y: auto;
+        font-family: inherit;
+        line-height: 1.5;
+        word-break: break-word;
+    }
+    .activity-composer-textarea:empty:before {
+        content: attr(placeholder);
+        color: #94a3b8;
+        cursor: text;
+        display: block;
+    }
+    .activity-composer-textarea h3 {
+        font-size: 16px;
+        font-weight: 700;
+        margin: 4px 0;
+    }
+    .activity-composer-textarea ol {
+        list-style: decimal !important;
+        list-style-type: decimal !important;
+        padding-left: 24px;
+        margin: 6px 0;
+    }
+    .activity-composer-textarea ol > li {
+        list-style: decimal !important;
+        list-style-type: decimal !important;
+        display: list-item !important;
+        margin-bottom: 3px;
+    }
+    .activity-composer-textarea ul {
+        list-style: disc !important;
+        list-style-type: disc !important;
+        padding-left: 24px;
+        margin: 6px 0;
+    }
+    .activity-composer-textarea ul > li {
+        list-style: disc !important;
+        list-style-type: disc !important;
+        display: list-item !important;
+        margin-bottom: 3px;
+    }
+    .activity-composer-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 12px;
+        border-top: 1px solid #f1f5f9;
+        background: #ffffff;
+        flex-wrap: wrap;
+        position: relative;
+        z-index: 60;
+        overflow: visible;
+        border-radius:0 0 10px 10px;
+    }
+    .m-toolbar-btn {
+        background: transparent;
+        border: none;
+        color: #334155;
+        font-size: 13.5px;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 3px;
+        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: all 0.12s ease;
+        line-height: 1;
+    }
+    .m-toolbar-btn:hover {
+        background: #F1F5F9;
+        color: #0f172a;
+    }
+    .m-toolbar-btn.active {
+        background: #EBF2FE !important;
+        color: #3B82F6 !important;
+        font-weight: 700 !important;
+        border-radius: 6px !important;
+    }
+    .m-toolbar-btn.active svg {
+        stroke: #3B82F6 !important;
+    }
+    .m-toolbar-btn.active svg text,
+    .m-toolbar-btn.active svg circle {
+        fill: #3B82F6 !important;
+    }
+    .m-toolbar-divider {
+        width: 1px;
+        height: 16px;
+        background: #E2E8F0;
+        margin: 0 2px;
+        flex-shrink: 0;
+    }
+    .toolbar-custom-dropdown {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+    }
+    .toolbar-custom-dropdown.open {
+        z-index: 100095;
+    }
+    .toolbar-custom-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: #ffffff;
+        border: 1px solid #E2E8F0;
+        border-radius: 6px;
+        padding: 3px 7px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #334155;
+        cursor: pointer;
+        user-select: none;
+        transition: all 0.15s ease-in-out;
+        line-height: 1;
+        height: 26px;
+        box-sizing: border-box;
+    }
+    .toolbar-custom-trigger:hover,
+    .toolbar-custom-dropdown.open .toolbar-custom-trigger {
+        background-color: #F8FAFC;
+        border-color: #CBD5E1;
+        color: #0f172a;
+    }
+    .toolbar-dropdown-chevron {
+        transition: transform 0.2s ease;
+        display: inline-block;
+        flex-shrink: 0;
+    }
+    .toolbar-custom-dropdown.open .toolbar-dropdown-chevron {
+        transform: rotate(180deg);
+    }
+    .toolbar-custom-menu {
+        display: none;
+        position: absolute;
+        bottom: calc(100% + 4px);
+        top: auto;
+        left: 0;
+        right: auto;
+        min-width: 60px;
+        width: 60px;
+        height: auto;
+        max-height: 220px;
+        background: #ffffff;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+        z-index: 100099;
+        padding: 4px;
+        margin: 0;
+        box-sizing: border-box;
+        list-style: none;
+        overflow: visible;
+    }
+    #actColorDropdownWrap .toolbar-custom-menu {
+        min-width: 110px;
+        width: auto;
+    }
+    .toolbar-custom-dropdown.open > .toolbar-custom-menu {
+        display: block;
+        visibility: visible;
+    }
+    .toolbar-custom-item {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 28px;
+        min-height: 28px;
+        max-height: 28px;
+        line-height: 28px;
+        padding: 0 8px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #334155;
+        border-radius: 6px;
+        margin: 0 0 2px 0;
+        cursor: pointer;
+        user-select: none;
+        background: transparent;
+        transition: all 0.12s ease-in-out;
+        box-sizing: border-box;
+        position: static;
+    }
+    #actColorDropdownWrap .toolbar-custom-item {
+        justify-content: flex-start;
+        gap: 8px;
+    }
+    .toolbar-custom-item:last-child {
+        margin-bottom: 0;
+    }
+    .toolbar-custom-item:hover {
+        background-color: #F8FAFC;
+        color: #0f172a;
+    }
+    .toolbar-custom-item.selected {
+        background-color: #F1F0FF;
+        color: #3B7DFD;
+        font-weight: 600;
+    }
+    .toolbar-color-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+        line-height: 1;
+        padding: 0;
+        margin: 0;
+    }
+    .toolbar-color-wrap:hover {
+        background-color: #F1F5F9;
+    }
+    .toolbar-color-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        display: inline-block;
+        pointer-events: none;
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+        flex-shrink: 0;
+    }
+    .toolbar-native-color-input {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+        border: none;
+        padding: 0;
+        margin: 0;
+        z-index: 5;
+    }
+    .activity-modal-footer {
+        display: flex;
+        gap: 14px;
+        padding: 24px !important;
+        margin: 24px -24px -24px -24px !important;
+        background: #ffffff !important;
+        border-top: 1px solid var(--border-color, #EAECF0) !important;
+        position: relative !important;
+        z-index: 100099 !important;
+    }
+    .activity-btn-cancel {
+        flex: 1;
+        background: #ffffff !important;
+        color: #0F172A !important;
+        border: 1px solid #E2E8F0 !important;
+        padding: 12px 24px !important;
+        border-radius: 8px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        cursor: pointer !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        transition: all 0.15s ease-in-out !important;
+        text-decoration: none !important;
+        position: relative !important;
+        z-index: 100099 !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+        line-height: 1;
+    }
+    .activity-btn-cancel:hover {
+        background: #F8FAFC !important;
+        border-color: #CBD5E1 !important;
+        color: #0F172A !important;
+    }
+    .activity-btn-submit {
+        flex: 1;
+    }
+
+    
+</style>
+
+@using (Ajax.BeginForm(activity.ToString(), "TicketActivity", new { ticketId = Model.TicketId }, ajaxOptions, new { id = "activityModalForm", autocomplete = "off" }))
+{
+    @Html.AntiForgeryToken()
+    <input type="hidden" id="tempId" name="tempId" value="@ViewBag.TempId" />
+    <input type="hidden" id="IsUserAdmin" value="@((User.IsInRole("TdAdministrators") || User.IsInRole("Administrator") || User.IsInRole("Admin")) ? "true" : "false")" />
+    <input type="hidden" id="isCommentRequired" value="@((ViewBag.CommentRequired as bool? == true || activity.IsCommentRequired()) ? "true" : "false")" />
+    if (!ViewData.ModelState.IsValid && ViewData.ModelState.ContainsKey("") && ViewData.ModelState[""].Errors.Count > 0)
+    {
+        @Html.ValidationSummary(true, "", new { @class = "alert alert-danger", style = "border-radius: 8px; margin-bottom: 16px;" })
+    }
+
+    <div id="activityBody" class="activity-modal-wrapper">
+        @Html.Partial(string.Format("_{0}", activity), Model)
+        @if (activity != TicketActivity.EditTicketInfo)
+        {
+            @Html.Partial("_ActivityComment", new TicketEvent() { IsHtml = ViewBag.IsEditorDefaultHtml })
+        }
+    </div>
+
+    if (activity != TicketActivity.EditTicketInfo)
+    {
+        var submitButtonText = (activity == TicketActivity.Assign) ? "Assign" : ((activity == TicketActivity.ModifyAttachments) ? "Save" : ((activity == TicketActivity.UnHold) ? "UnHold" : activity.GetDisplayName()));
+        <div class="activity-modal-footer">
+            <button type="button" class="activity-btn-cancel" onclick="window.closeTicketModal();" data-dismiss="modal">Cancel</button>
+            <button type="submit" class="activity-btn-submit btn" tabindex="25">@submitButtonText</button>
+        </div>
+    }
+}
+
+

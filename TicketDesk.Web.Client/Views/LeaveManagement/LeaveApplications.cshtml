@@ -1,0 +1,2518 @@
+@model TicketDesk.Web.Client.Models.LeaveApplicationsPageViewModel
+
+@{ Layout = "~/Views/Shared/_Layout.cshtml";
+  bool showHistoryOnly = Model.ShowHistoryOnly;
+  ViewBag.Title = showHistoryOnly ? "My Leave History" : "Leave Application";
+
+  var form = Model.Form ?? new TicketDesk.Web.Client.Models.LeaveApplicationsViewModel();
+  bool isFormSubmitted = form.Id > 0;
+  bool isApplicantHead = string.Equals(form.Designation, "HEAD", StringComparison.OrdinalIgnoreCase);
+  bool hasReportingHead = !isApplicantHead
+                          && !string.IsNullOrEmpty(form.ReportingHeadName)
+                          && !string.Equals(form.ReportingHeadName, "Not Assigned", StringComparison.OrdinalIgnoreCase)
+                          && (form.ApprovalStatusList == null || form.ApprovalStatusList.Any(h => h.ApproverRole == "Head"));
+  bool isRejected = isFormSubmitted && (form.Status != null && form.Status.StartsWith("Reject"));
+  bool canEditAndResubmit = !isFormSubmitted || isRejected;
+
+  // Stepper state
+  bool step1Done = isFormSubmitted;
+  bool step2Done = isFormSubmitted && (form.Status == "Pending HOD Approval" || form.Status == "Approved" || form.Status == "Rejected by HOD");
+  bool step3Done = isFormSubmitted && form.Status == "Approved";
+
+  bool step2Active = hasReportingHead && isFormSubmitted && (form.Status == "Pending Head Approval" || form.Status == "Pending");
+  bool step3Active = isFormSubmitted && (form.Status == "Pending HOD Approval" || (!hasReportingHead && (form.Status == "Pending Head Approval" || form.Status == "Pending")));
+
+  // All employees data for Head/HOD in history-only mode
+  bool hasAllEmpData = showHistoryOnly && (Model.IsHeadUser || Model.IsHodUser)
+                       && Model.AllEmployeesLeaveHistory != null && Model.AllEmployeesLeaveHistory.Count > 0; }
+
+@section styles
+{
+  @Styles.Render("~/content/select2")
+  <link rel="stylesheet" type="text/css" href="~/Content/daterangepicker.css" />
+  <link rel="stylesheet" type="text/css" href="~/date-picker/css/date-picker.css" />
+  <style>
+    .leave-app-wrapper {
+      width: 100% !important;
+      max-width: 100% !important;
+      margin: 0 auto 30px auto !important;
+      padding: 16px 0 0 0 !important;
+      font-family: inherit;
+    }
+
+    /* Top Breadcrumb & Actions Bar */
+    .leave-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .page-breadcrumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: #475467;
+      font-weight: 500;
+    }
+
+      .page-breadcrumb a {
+        color: #475467;
+        text-decoration: none !important;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: color 0.15s ease;
+      }
+
+        .page-breadcrumb a:hover {
+          color: var(--theme-color, #3B7DFD);
+        }
+
+      .page-breadcrumb .bc-sep {
+        color: #98A2B3;
+      }
+
+      .page-breadcrumb .bc-current {
+        background-color: rgba(59, 125, 253, 0.06);
+        color: var(--theme-color, #3B7DFD);
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 14px;
+      }
+
+    /* Top card header - styled with Slate Gray #94A3B8 matching KIRA theme */
+    .leave-header-card {
+      background-color: var(--gray, #94A3B8);
+      color: #ffffff;
+      padding: 12px 20px;
+      border-radius: 11px 11px 0 0;
+      font-weight: 600;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: -24px -28px 20px -28px;
+      letter-spacing: 0.3px;
+    }
+
+      .leave-header-card span {
+        display: flex;
+        align-items: center;
+      }
+
+      .leave-header-card i,
+      .leave-header-card svg {
+        margin-right: 8px;
+        font-size: 14px;
+      }
+
+    /* Stepper */
+    .leave-stepper-card {
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 12px;
+      padding: 20px 40px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+    }
+
+    .leave-stepper {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 700px;
+      margin: 0 auto;
+      position: relative;
+    }
+
+    .leave-step {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      position: relative;
+      z-index: 2;
+    }
+
+    .leave-step-circle {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: #f1f5f9;
+      color: #64748b;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 2px #cbd5e1;
+      transition: all 0.3s ease;
+    }
+
+      .leave-step-circle.active {
+        background: var(--theme-color, #3B7DFD);
+        color: #ffffff;
+        box-shadow: 0 0 0 2px var(--theme-color, #3B7DFD), 0 0 0 6px rgba(59, 125, 253, 0.15);
+      }
+
+      .leave-step-circle.done {
+        background: #10b981;
+        color: #ffffff;
+        box-shadow: 0 0 0 2px #10b981;
+      }
+
+    .leave-step-title {
+      margin-top: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #1e293b;
+    }
+
+    .leave-step-sub {
+      font-size: 11.5px;
+      color: #64748b;
+    }
+
+    .leave-step-line {
+      flex: 1;
+      height: 3px;
+      background: #e2e8f0;
+      margin: 0 16px;
+      position: relative;
+      top: -14px;
+      z-index: 1;
+    }
+
+      .leave-step-line.done {
+        background: #10b981;
+      }
+
+    /* Main Form Card */
+    .leave-form-card {
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 12px;
+      padding: 24px 28px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+    }
+
+    .card-section-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #1e293b;
+      margin: 0 0 20px 0;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px 24px;
+    }
+
+    .form-group-custom {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+      .form-group-custom label {
+        font-size: 13.5px;
+        font-weight: 500;
+        color: #344054;
+        margin: 0;
+      }
+
+    .form-control-custom {
+      height: 42px;
+      padding: 8px 14px;
+      font-size: 14px;
+      color: #0f172a;
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 8px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      width: 100%;
+    }
+
+      .form-control-custom:focus {
+        border-color: var(--theme-color, #3B7DFD);
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+      }
+
+      .form-control-custom[readonly],
+      .form-control-custom:disabled {
+        background: #f8fafc;
+        color: #64748b;
+        cursor: not-allowed;
+        border-color: #e2e8f0;
+      }
+
+    textarea.form-control-custom {
+      height: 90px;
+      resize: vertical;
+    }
+
+    /* Live Tracking Table & History */
+    .status-card {
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 12px;
+      padding: 24px 28px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+    }
+
+    /* Table Container - Fits all 10 rows cleanly without clipping at 8 rows */
+    .leave-table-container {
+      width: 100%;
+      overflow-x: auto;
+      overflow-y: auto;
+      max-height: 490px;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+    }
+
+      .leave-table-container::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+
+      .leave-table-container::-webkit-scrollbar-track {
+        background: #f8fafc;
+      }
+
+      .leave-table-container::-webkit-scrollbar-thumb {
+        background-color: #cbd5e1;
+        border-radius: 4px;
+      }
+
+        .leave-table-container::-webkit-scrollbar-thumb:hover {
+          background-color: #94a3b8;
+        }
+
+    /* Filter Toolbar */
+    .leave-filter-bar {
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: flex-end;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+    }
+
+    .filter-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .filter-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #344054;
+      margin: 0;
+      text-transform: none;
+      letter-spacing: normal;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .filter-input {
+      height: 42px !important;
+      min-height: 42px !important;
+      max-height: 42px !important;
+      padding: 8px 14px !important;
+      font-size: 14px !important;
+      font-weight: 400 !important;
+      color: #101828 !important;
+      background: #ffffff !important;
+      border: 1px solid #D0D5DD !important;
+      border-radius: 8px !important;
+      outline: none !important;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05) !important;
+      box-sizing: border-box !important;
+      transition: all 0.15s ease-in-out !important;
+      width: 100% !important;
+    }
+
+      .filter-input:focus {
+        border-color: var(--theme-color, #3B7DFD) !important;
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12) !important;
+      }
+
+    /* Standard Dropdown Styling matching reference */
+    select.filter-input,
+    select.filter-select {
+      height: 42px !important;
+      min-height: 42px !important;
+      max-height: 42px !important;
+      padding: 8px 38px 8px 14px !important;
+      font-size: 14px !important;
+      font-weight: 400 !important;
+      color: #101828 !important;
+      background-color: #ffffff !important;
+      background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1.5 2L6 6.5L10.5 2' stroke='%2398A2B3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+      background-repeat: no-repeat !important;
+      background-position: right 14px center !important;
+      background-size: 11px 7px !important;
+      border: 1px solid #D0D5DD !important;
+      border-radius: 8px !important;
+      outline: none !important;
+      cursor: pointer !important;
+      appearance: none !important;
+      -webkit-appearance: none !important;
+      -moz-appearance: none !important;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05) !important;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+      width: 100% !important;
+    }
+
+      select.filter-input:focus,
+      select.filter-select:focus {
+        border-color: var(--theme-color, #3B7DFD) !important;
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12) !important;
+      }
+
+    /* Select2 Single Choice Styling */
+    select.select2-offscreen,
+    input.select2-offscreen,
+    .leave-filter-bar select.select2-offscreen {
+      display: none !important;
+      position: absolute !important;
+      left: -9999px !important;
+      width: 0 !important;
+      height: 0 !important;
+      border: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .leave-filter-bar .select2-container,
+    .select2-container.filter-employee-select {
+      width: 100% !important;
+      position: relative !important;
+      border: none !important;
+      background: transparent !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+      height: 42px !important;
+    }
+
+      .leave-filter-bar .select2-container .select2-choice,
+      .select2-container.filter-employee-select .select2-choice {
+        height: 42px !important;
+        line-height: 40px !important;
+        border: 1px solid #D0D5DD !important;
+        border-radius: 8px !important;
+        background-color: #ffffff !important;
+        background-image: none !important;
+        padding: 0 34px 0 14px !important;
+        font-size: 14px !important;
+        color: #101828 !important;
+        display: block !important;
+        box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
+        transition: all 0.15s ease-in-out !important;
+        cursor: pointer !important;
+        position: relative !important;
+        box-sizing: border-box !important;
+      }
+
+        .leave-filter-bar .select2-container .select2-choice .select2-chosen,
+        .select2-container.filter-employee-select .select2-choice .select2-chosen {
+          margin: 0 !important;
+          padding: 0 !important;
+          margin-right: 24px !important;
+          color: #101828 !important;
+          font-weight: 400 !important;
+          font-size: 14px !important;
+          line-height: 40px !important;
+          text-align: left !important;
+          display: block !important;
+        }
+
+        .leave-filter-bar .select2-container .select2-choice.select2-default .select2-chosen,
+        .select2-container.filter-employee-select .select2-choice.select2-default .select2-chosen {
+          color: #98A2B3 !important;
+        }
+
+        .leave-filter-bar .select2-container .select2-choice abbr,
+        .select2-container.filter-employee-select .select2-choice abbr {
+          display: none !important;
+        }
+
+        .leave-filter-bar .select2-container .select2-choice .select2-arrow,
+        .select2-container.filter-employee-select .select2-choice .select2-arrow {
+          background: transparent !important;
+          border-left: none !important;
+          width: 24px !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          right: 10px !important;
+          top: 0 !important;
+          bottom: 0 !important;
+          position: absolute !important;
+        }
+
+          .leave-filter-bar .select2-container .select2-choice .select2-arrow b,
+          .select2-container.filter-employee-select .select2-choice .select2-arrow b {
+            background: none !important;
+            border: none !important;
+            display: inline-block !important;
+            width: 7px !important;
+            height: 7px !important;
+            border-right: 2px solid #64748B !important;
+            border-bottom: 2px solid #64748B !important;
+            transform: rotate(45deg) translateY(-2px) !important;
+            transition: transform 0.2s ease !important;
+          }
+
+      .leave-filter-bar .select2-dropdown-open .select2-choice .select2-arrow b,
+      .select2-container.filter-employee-select.select2-dropdown-open .select2-choice .select2-arrow b {
+        transform: rotate(-135deg) translateY(-2px) !important;
+      }
+
+      .leave-filter-bar .select2-container-active .select2-choice,
+      .leave-filter-bar .select2-dropdown-open .select2-choice,
+      .select2-container.filter-employee-select.select2-container-active .select2-choice,
+      .select2-container.filter-employee-select.select2-dropdown-open .select2-choice {
+        border-color: #3B82F6 !important;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15) !important;
+      }
+
+    /* Select2 Dropdown Menu Popup Matching Reference Image */
+    .select2-drop-mask {
+      z-index: 100040 !important;
+    }
+
+    .select2-drop {
+      border-radius: 12px !important;
+      border: 1px solid #E2E8F0 !important;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+      padding: 8px !important;
+      margin-top: 4px !important;
+      background: #ffffff !important;
+      box-sizing: border-box !important;
+      z-index: 100050 !important;
+    }
+
+      .select2-drop.select2-drop-active {
+        border: 1px solid #E2E8F0 !important;
+      }
+
+      .select2-drop .select2-search {
+        padding: 4px 4px 8px 4px !important;
+        position: relative !important;
+        display: block !important;
+      }
+
+        .select2-drop .select2-search:before {
+          display: none !important;
+        }
+
+        .select2-drop .select2-search .select2-input,
+        .select2-drop .select2-search input,
+        .select2-drop .select2-search input:focus,
+        input.select2-input {
+          height: 38px !important;
+          border: 1px solid #CBD5E1 !important;
+          border-radius: 8px !important;
+          font-size: 13.5px !important;
+          color: #101828 !important;
+          padding: 6px 12px 6px 36px !important;
+          background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'%3E%3C/circle%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'%3E%3C/line%3E%3C/svg%3E") no-repeat 11px center !important;
+          background-size: 14px 14px !important;
+          box-shadow: none !important;
+          outline: none !important;
+          box-sizing: border-box !important;
+          width: 100% !important;
+        }
+
+          .select2-drop .select2-search .select2-input:focus,
+          .select2-drop .select2-search input:focus {
+            border-color: #3B82F6 !important;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12) !important;
+          }
+
+      .select2-drop .select2-results {
+        max-height: 220px !important;
+        padding: 2px 0 0 0 !important;
+        margin: 0 !important;
+        overflow-y: auto !important;
+        scrollbar-width: thin !important;
+        scrollbar-color: #CBD5E1 transparent !important;
+        background: transparent !important;
+        list-style: none !important;
+      }
+
+        .select2-drop .select2-results::-webkit-scrollbar {
+          width: 5px !important;
+        }
+
+        .select2-drop .select2-results::-webkit-scrollbar-thumb {
+          background: #CBD5E1 !important;
+          border-radius: 4px !important;
+        }
+
+        .select2-drop .select2-results .select2-result,
+        .select2-results .select2-result {
+          background: transparent !important;
+          background-color: transparent !important;
+          margin-bottom: 2px !important;
+          padding: 0 !important;
+          color: inherit !important;
+          cursor: pointer !important;
+          user-select: none !important;
+          list-style: none !important;
+        }
+
+        .select2-drop .select2-results .select2-result-label,
+        .select2-results .select2-result-label {
+          padding: 8px 12px !important;
+          font-size: 14px !important;
+          font-weight: 500 !important;
+          color: #334155 !important;
+          border-radius: 6px !important;
+          margin-bottom: 2px !important;
+          line-height: normal !important;
+          cursor: pointer !important;
+          user-select: none !important;
+          transition: all 0.12s ease !important;
+          background: transparent !important;
+          display: block !important;
+        }
+
+        .select2-drop .select2-results .select2-highlighted > .select2-result-label,
+        .select2-results .select2-highlighted > .select2-result-label {
+          background-color: #EFF6FF !important;
+          color: #3B7DFD !important;
+          font-weight: 600 !important;
+        }
+
+    /* Filter Action Buttons */
+    .btn-today-filter {
+      height: 42px !important;
+      border-radius: 8px !important;
+      font-size: 13.5px !important;
+      font-weight: 600 !important;
+      padding: 0 18px !important;
+      background: var(--theme-color, #3B7DFD) !important;
+      color: #ffffff !important;
+      border: 1px solid var(--theme-color, #3B7DFD) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 7px !important;
+      cursor: pointer !important;
+      box-shadow: 0 1px 2px rgba(59, 125, 253, 0.2) !important;
+      transition: all 0.15s ease-in-out !important;
+      outline: none !important;
+      text-decoration: none !important;
+    }
+
+      .btn-today-filter:hover {
+        background: #2563eb !important;
+        border-color: #2563eb !important;
+        color: #ffffff !important;
+        box-shadow: 0 2px 4px rgba(59, 125, 253, 0.3) !important;
+      }
+
+      .btn-today-filter.active {
+        background: #1d4ed8 !important;
+        border-color: #1d4ed8 !important;
+      }
+
+    .btn-reset-filter {
+      height: 42px !important;
+      border-radius: 8px !important;
+      font-size: 13.5px !important;
+      font-weight: 600 !important;
+      padding: 0 18px !important;
+      background: #ffffff !important;
+      color: #475569 !important;
+      border: 1px solid #D0D5DD !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 7px !important;
+      cursor: pointer !important;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05) !important;
+      transition: all 0.15s ease-in-out !important;
+      outline: none !important;
+      text-decoration: none !important;
+    }
+
+      .btn-reset-filter:hover {
+        background: #F8FAFC !important;
+        color: #0F172A !important;
+        border-color: #94A3B8 !important;
+        box-shadow: 0 1px 3px rgba(16, 24, 40, 0.1) !important;
+      }
+
+      .btn-reset-filter:active {
+        background: #F1F5F9 !important;
+      }
+
+      .btn-reset-filter i {
+        font-size: 13px;
+        color: #64748B;
+        transition: transform 0.2s ease;
+      }
+
+      .btn-reset-filter:hover i {
+        color: #0F172A;
+        transform: rotate(-45deg);
+      }
+
+    .status-table, .history-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      margin-top: 0;
+      border: none;
+    }
+
+      .status-table thead th, .history-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background-color: var(--gray, #94A3B8) !important;
+        color: #ffffff !important;
+        padding: 12px 16px;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        border-top: none;
+        border-left: none;
+        border-right: 1px solid rgba(255, 255, 255, 0.25);
+        border-bottom: 1px solid var(--gray, #94A3B8);
+        text-align: left;
+        white-space: nowrap;
+      }
+
+        .status-table thead th:last-child, .history-table thead th:last-child {
+          border-right: none;
+        }
+
+      .status-table td, .history-table td {
+        padding: 12px 16px;
+        font-size: 13.5px;
+        color: #475569;
+        border-bottom: 1px solid var(--border-color, #E2E8F0);
+        border-right: 1px solid var(--border-color, #E2E8F0);
+        vertical-align: middle;
+        white-space: nowrap;
+      }
+
+        .status-table td:last-child, .history-table td:last-child {
+          border-right: none;
+        }
+
+      .status-table tbody tr:nth-child(even) td, .history-table tbody tr:nth-child(even) td {
+        background-color: #F8FAFC;
+      }
+
+      .status-table tbody tr:nth-child(odd) td, .history-table tbody tr:nth-child(odd) td {
+        background-color: #ffffff;
+      }
+
+      .status-table tbody tr:hover td, .history-table tbody tr:hover td {
+        background-color: #EBF3FF !important;
+      }
+
+      .status-table tfoot td, .history-table tfoot td {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        background: #f8fafc !important;
+      }
+
+    /* KIRA Style Status Pills */
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .badge-submitted,
+    .badge-approved {
+      background-color: #D1FAE5 !important;
+      color: #059669 !important;
+      border: none !important;
+    }
+
+    .badge-pending {
+      background-color: #FEF3C7 !important;
+      color: #B45309 !important;
+      border: none !important;
+    }
+
+    .badge-rejected {
+      background-color: #FEE2E2 !important;
+      color: #DC2626 !important;
+      border: none !important;
+    }
+
+    .badge-skipped {
+      background-color: #F1F5F9 !important;
+      color: #64748B !important;
+      border: none !important;
+    }
+
+    .btn-cancel-leave {
+      background: #ffffff;
+      color: #475467 !important;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: 1px solid #D0D5DD;
+      text-decoration: none !important;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-right: 12px;
+      transition: all 0.15s ease-in-out;
+    }
+
+      .btn-cancel-leave:hover {
+        background: #F8FAFC;
+        border-color: #CBD5E1;
+        color: #0F172A !important;
+      }
+
+    .btn-submit-leave {
+      background: var(--gray, #94A3B8) !important;
+      color: #ffffff !important;
+      font-size: 13.5px !important;
+      font-weight: 600 !important;
+      padding: 10px 22px !important;
+      border-radius: 8px !important;
+      border: 1px solid var(--gray, #94A3B8) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 8px !important;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05) !important;
+      transition: all 0.15s ease-in-out !important;
+      cursor: pointer !important;
+      text-decoration: none !important;
+    }
+
+      .btn-submit-leave:hover {
+        background: #78889B !important;
+        border-color: #78889B !important;
+        color: #ffffff !important;
+        box-shadow: 0 2px 4px rgba(16, 24, 40, 0.12) !important;
+      }
+
+    /* Force daterangepicker to display as a single compact calendar popup */
+    .daterangepicker {
+      font-family: inherit !important;
+      border-radius: 10px !important;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12) !important;
+      border: 1px solid #cbd5e1 !important;
+      padding: 8px !important;
+    }
+
+      .daterangepicker .drp-calendar.right {
+        display: none !important;
+      }
+
+      .daterangepicker .drp-calendar.left {
+        float: none !important;
+        padding: 4px !important;
+        margin: 0 auto !important;
+        max-width: 100% !important;
+      }
+
+        .daterangepicker .drp-calendar.left th.next.available {
+          display: table-cell !important;
+        }
+
+        .daterangepicker .drp-calendar.left .next span {
+          display: inline-block !important;
+        }
+
+      .daterangepicker .drp-buttons {
+        border-top: 1px solid #e2e8f0 !important;
+        padding: 8px !important;
+        display: flex !important;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+      }
+
+        .daterangepicker .drp-buttons .btn {
+          font-weight: 600 !important;
+          border-radius: 6px !important;
+          padding: 6px 14px !important;
+          font-size: 12px !important;
+        }
+
+      .daterangepicker td.active,
+      .daterangepicker td.active:hover {
+        background-color: var(--theme-color, #3B7DFD) !important;
+        color: #fff !important;
+      }
+
+      .daterangepicker td.in-range {
+        background-color: #eff6ff !important;
+        color: #1e40af !important;
+      }
+
+    /* Past applications grid */
+    .history-card {
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 12px;
+      padding: 24px 28px;
+      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+    }
+
+    @@media (max-width: 768px) {
+      .leave-form-card, .history-card {
+        padding: 16px 16px 20px 16px;
+      }
+
+      .leave-header-card {
+        margin: -16px -16px 16px -16px;
+        padding: 10px 14px;
+      }
+
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .leave-stepper {
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .leave-step-line {
+        display: none;
+      }
+    }
+
+    /* Clickable rows in history */
+    .clickable-leave-row {
+      cursor: pointer;
+      transition: background-color 0.12s ease;
+    }
+
+      .clickable-leave-row:hover td {
+        background-color: #EBF3FF !important;
+      }
+
+      .clickable-leave-row.td-selected-row td {
+        background-color: #EBF3FF !important;
+        border-left: 4px solid var(--theme-color, #3B7DFD) !important;
+      }
+
+    /* DRAWER OVERLAY & CONTAINER */
+    .td-drawer-backdrop {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 1040;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+
+      .td-drawer-backdrop.active {
+        opacity: 1;
+        visibility: visible;
+      }
+
+    .td-drawer-container {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 580px;
+      max-width: 95vw;
+      height: 100vh;
+      background: #ffffff;
+      z-index: 1050;
+      transform: translateX(100%);
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: -4px 0 24px rgba(15, 23, 42, 0.15);
+    }
+
+      .td-drawer-container.active {
+        transform: translateX(0);
+      }
+
+    #tdLeaveDrawerContent {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Custom thin scrollbar for drawer body */
+    .td-drawer-body::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .td-drawer-body::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .td-drawer-body::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+
+      .td-drawer-body::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+      }
+
+    /* Stepper (used inside Drawer) */
+    .approval-step-circle {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #f1f5f9;
+      color: #64748b;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 2px #cbd5e1;
+      transition: all 0.3s ease;
+    }
+
+      .approval-step-circle.active {
+        background: var(--theme-color, #3B7DFD);
+        color: #ffffff;
+        box-shadow: 0 0 0 2px var(--theme-color, #3B7DFD), 0 0 0 5px rgba(59, 125, 253, 0.15);
+      }
+
+      .approval-step-circle.done {
+        background: #10b981;
+        color: #ffffff;
+        box-shadow: 0 0 0 2px #10b981;
+      }
+
+    .approval-step-line {
+      flex: 1;
+      height: 3px;
+      background: #e2e8f0;
+      margin: 0 12px;
+      position: relative;
+      top: -14px;
+      z-index: 1;
+    }
+
+      .approval-step-line.done {
+        background: #10b981;
+      }
+
+    /* Grid Items inside Drawer */
+    .info-item {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .info-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0;
+    }
+
+    .info-value-box {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #1e293b;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 12px;
+      min-height: 38px;
+      display: flex;
+      align-items: center;
+      word-break: break-word;
+    }
+
+    /* ── All Employees Leave Records section styles ── */
+    /* Uses .history-card which already has matching padding: 24px 28px
+       and .leave-header-card already has margin: -24px -28px 20px -28px */
+
+    .leave-filter-bar {
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: flex-end;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+    }
+
+    .filter-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .filter-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #64748b;
+      margin: 0;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .filter-input {
+      height: 38px;
+      padding: 6px 12px;
+      font-size: 13.5px;
+      color: #0f172a;
+      background: #ffffff;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 8px;
+      outline: none;
+      transition: all 0.15s ease-in-out;
+      width: 100%;
+    }
+
+      .filter-input:focus {
+        border-color: var(--theme-color, #3B7DFD);
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+      }
+
+    /* Select2 Single Choice Styling */
+    select.select2-offscreen,
+    .leave-filter-bar select.select2-offscreen {
+      display: none !important;
+      position: absolute !important;
+      left: -9999px !important;
+      width: 0 !important;
+      height: 0 !important;
+      border: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .leave-filter-bar .select2-container {
+      width: 100% !important;
+      position: relative !important;
+      border: none !important;
+      background: transparent !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+    }
+
+      .leave-filter-bar .select2-container .select2-choice {
+        height: 42px !important;
+        line-height: 40px !important;
+        border: 1px solid #D0D5DD !important;
+        border-radius: 8px !important;
+        background-color: #ffffff !important;
+        background-image: none !important;
+        padding: 0 34px 0 14px !important;
+        font-size: 14px !important;
+        color: #101828 !important;
+        display: block !important;
+        box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
+        transition: all 0.15s ease-in-out !important;
+        cursor: pointer !important;
+        position: relative !important;
+        box-sizing: border-box !important;
+      }
+
+        .leave-filter-bar .select2-container .select2-choice .select2-chosen {
+          margin: 0 !important;
+          padding: 0 !important;
+          margin-right: 24px !important;
+          color: #101828 !important;
+          font-weight: 400 !important;
+          font-size: 14px !important;
+          line-height: 40px !important;
+          text-align: left !important;
+          display: block !important;
+        }
+
+        .leave-filter-bar .select2-container .select2-choice.select2-default .select2-chosen {
+          color: #98A2B3 !important;
+        }
+
+        .leave-filter-bar .select2-container .select2-choice abbr {
+          display: none !important;
+        }
+
+        .leave-filter-bar .select2-container .select2-choice .select2-arrow {
+          background: transparent !important;
+          border-left: none !important;
+          width: 24px !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          right: 10px !important;
+        }
+
+          .leave-filter-bar .select2-container .select2-choice .select2-arrow b {
+            background: none !important;
+            border: none !important;
+            display: inline-block !important;
+            width: 7px !important;
+            height: 7px !important;
+            border-right: 2px solid #64748B !important;
+            border-bottom: 2px solid #64748B !important;
+            transform: rotate(45deg) translateY(-2px) !important;
+            transition: transform 0.2s ease !important;
+          }
+
+    .leave-filter-bar .select2-dropdown-open .select2-choice .select2-arrow b {
+      transform: rotate(-135deg) translateY(-2px) !important;
+    }
+
+    .leave-filter-bar .select2-container-active .select2-choice,
+    .leave-filter-bar .select2-dropdown-open .select2-choice {
+      border-color: #3B82F6 !important;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15) !important;
+    }
+
+    /* Select2 Dropdown Menu Popup Matching Reference Image */
+    .select2-drop-mask {
+      z-index: 100040 !important;
+    }
+
+    .select2-drop {
+      z-index: 100050 !important;
+      border-radius: 12px !important;
+      border: 1px solid #E2E8F0 !important;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+      padding: 8px !important;
+      margin-top: 4px !important;
+      background: #ffffff !important;
+      box-sizing: border-box !important;
+    }
+
+    .select2-drop-active {
+      border-color: #E2E8F0 !important;
+    }
+
+    .select2-drop .select2-search {
+      padding: 4px 4px 8px 4px !important;
+      position: relative !important;
+    }
+
+      .select2-drop .select2-search:before {
+        display: none !important;
+      }
+
+      .select2-drop .select2-search .select2-input,
+      .select2-drop .select2-search input,
+      .select2-drop .select2-search input:focus,
+      input.select2-input {
+        height: 38px !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+        font-size: 13px !important;
+        color: #101828 !important;
+        padding: 6px 12px 6px 36px !important;
+        background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'%3E%3C/circle%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'%3E%3C/line%3E%3C/svg%3E") no-repeat 11px center !important;
+        background-size: 14px 14px !important;
+        box-shadow: none !important;
+        outline: none !important;
+        box-sizing: border-box !important;
+        width: 100% !important;
+      }
+
+        .select2-drop .select2-search .select2-input:focus,
+        .select2-drop .select2-search input:focus {
+          border-color: #3B82F6 !important;
+          box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12) !important;
+        }
+
+    .select2-drop .select2-results {
+      max-height: 220px !important;
+      padding: 2px 0 0 0 !important;
+      margin: 0 !important;
+      scrollbar-width: thin !important;
+      scrollbar-color: #CBD5E1 transparent !important;
+      background: transparent !important;
+    }
+
+      .select2-drop .select2-results::-webkit-scrollbar {
+        width: 5px !important;
+      }
+
+      .select2-drop .select2-results::-webkit-scrollbar-thumb {
+        background: #CBD5E1 !important;
+        border-radius: 4px !important;
+      }
+
+      .select2-drop .select2-results .select2-result,
+      .select2-drop .select2-results .select2-highlighted,
+      .select2-results .select2-highlighted,
+      .select2-results li {
+        background: transparent !important;
+        background-color: transparent !important;
+        margin-bottom: 2px !important;
+        padding: 0 !important;
+        color: inherit !important;
+        cursor: pointer !important;
+        user-select: none !important;
+      }
+
+      .select2-drop .select2-results .select2-result-label {
+        padding: 8px 12px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        color: #334155 !important;
+        border-radius: 6px !important;
+        margin-bottom: 2px !important;
+        line-height: normal !important;
+        cursor: pointer !important;
+        user-select: none !important;
+        transition: all 0.12s ease !important;
+        background: transparent !important;
+      }
+
+      .select2-drop .select2-results .select2-highlighted > .select2-result-label,
+      .select2-results .select2-highlighted > .select2-result-label {
+        background-color: #EFF6FF !important;
+        color: #3B7DFD !important;
+        font-weight: 600 !important;
+      }
+
+    .history-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      margin-top: 2px;
+      border: 1px solid var(--border-color, #E2E8F0);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+      .history-table thead th {
+        background-color: var(--gray, #94A3B8) !important;
+        color: #ffffff !important;
+        padding: 12px 14px;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        border-top: none;
+        border-left: none;
+        border-right: 1px solid rgba(255, 255, 255, 0.25);
+        border-bottom: 1px solid var(--gray, #94A3B8);
+        text-align: left;
+        white-space: nowrap;
+      }
+
+        .history-table thead th:last-child {
+          border-right: none;
+        }
+
+      .history-table td {
+        padding: 11px 14px;
+        font-size: 13.5px;
+        color: #475569;
+        border-bottom: 1px solid var(--border-color, #E2E8F0);
+        border-right: 1px solid var(--border-color, #E2E8F0);
+        vertical-align: middle;
+      }
+
+        .history-table td:last-child {
+          border-right: none;
+        }
+
+      .history-table tbody tr:nth-child(even) td {
+        background-color: #F8FAFC;
+      }
+
+      .history-table tbody tr:nth-child(odd) td {
+        background-color: #ffffff;
+      }
+
+    .ae2-row {
+      cursor: pointer;
+      transition: background-color 0.12s ease;
+    }
+
+      .ae2-row:hover td {
+        background-color: #EBF3FF !important;
+      }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .badge-submitted, .badge-approved {
+      background-color: #D1FAE5 !important;
+      color: #059669 !important;
+      border: none !important;
+    }
+
+    .badge-pending {
+      background-color: #FEF3C7 !important;
+      color: #B45309 !important;
+      border: none !important;
+    }
+
+    .badge-rejected {
+      background-color: #FEE2E2 !important;
+      color: #DC2626 !important;
+      border: none !important;
+    }
+
+    .badge-skipped {
+      background-color: #F1F5F9 !important;
+      color: #64748B !important;
+      border: none !important;
+    }
+  </style>
+}
+
+<div class="leave-app-wrapper">
+
+  <!-- Top Breadcrumb Bar matching KIRA -->
+  <div class="leave-topbar">
+    <div class="page-breadcrumb">
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+        <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+        <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+        <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+        <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+      <span class="bc-sep">&rsaquo;</span>
+      @*<a style="color:#475467;" href="/leave/LeaveApproval">Leave Management</a>*@
+      @*<span class="bc-sep">&rsaquo;</span>*@
+      <span class="bc-current">@(hasAllEmpData ? "All Employees Leave Records" : (showHistoryOnly ? "My Leave History" : "Leave Application"))</span>
+    </div>
+    @if (showHistoryOnly && !hasAllEmpData)
+    {
+      <a href="@Url.Action("LeaveApplications", "LeaveManagement", new { area = "" })"
+         class="btn-submit-leave"
+         style="padding: 7px 16px !important; font-size: 13px !important; border-radius: 7px !important;">
+        <i class="fa fa-file-text-o"></i> Apply for Leave
+      </a>}
+  </div>
+
+  <!-- Workflow Stepper (Only displayed when viewing an application, not in history-only mode) -->
+  @if (isFormSubmitted && !showHistoryOnly)
+  {
+    <div class="leave-stepper-card">
+      <div class="leave-stepper">
+
+        <!-- Step 1: User -->
+        <div class="leave-step">
+          <div class="leave-step-circle @(step1Done ? "done" : "active")">
+            @(step1Done ? Html.Raw("<i class=\"fa fa-check\"></i>") : Html.Raw("1"))
+          </div>
+          <div class="leave-step-title">User</div>
+          <div class="leave-step-sub">@(step1Done ? "Submitted" : "Create Application")</div>
+        </div>
+
+        @if (hasReportingHead)
+        {
+          <div class="leave-step-line @(step2Done || (step2Active && !isApplicantHead) ? "done" : "")"></div>
+
+          <!-- Step 2: Head -->
+          <div class="leave-step">
+            <div class="leave-step-circle @(isApplicantHead ? "done" : (step2Done ? "done" : (step2Active ? "active" : "")))">
+              @(isApplicantHead ? Html.Raw("-") : (step2Done ? Html.Raw("<i class=\"fa fa-check\"></i>") : Html.Raw("2")))
+            </div>
+            <div class="leave-step-title">Head</div>
+            <div class="leave-step-sub">
+              @(isApplicantHead ? "Skipped (Applicant Head)" : (step2Done ? "Approved" : (step2Active ? "Approval Required" : "Pending")))
+            </div>
+          </div>
+
+          <div class="leave-step-line @(step3Done ? "done" : "")"></div>
+        }
+        else
+        {
+          <div class="leave-step-line @(step3Done ? "done" : "")"></div>
+        }
+
+        <!-- Step HOD -->
+        <div class="leave-step">
+          <div class="leave-step-circle @(step3Done ? "done" : (step3Active ? "active" : ""))">
+            @(step3Done ? Html.Raw("<i class=\"fa fa-check\"></i>") : Html.Raw(hasReportingHead ? "3" : "2"))
+          </div>
+          <div class="leave-step-title">HOD</div>
+          <div class="leave-step-sub">@(step3Done ? "Final Approved" : (step3Active ? "Final Review" : "Final Approval"))</div>
+        </div>
+      </div>
+    </div>} @* Form Area *@
+  @using (Html.BeginForm("Apply", "LeaveManagement", FormMethod.Post, new { id = "leaveApplyForm", style = showHistoryOnly ? "display:none" : "" }))
+  {
+    @Html.AntiForgeryToken()
+    @Html.HiddenFor(m => m.Form.Id) if (!showHistoryOnly)
+    {
+
+      <div class="leave-form-card">
+        <!-- Header Banner matching KIRA Slate-Gray bar -->
+        <div class="leave-header-card">
+          <span><i class="fa fa-calendar-check-o"></i>Leave Application</span>
+        </div>
+
+        <!-- Dynamic Validation Alert Message Box on Top of Form -->
+        <div id="leaveFormAlertBox" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:12px 16px;margin-bottom:18px;font-size:13.5px;font-weight:600;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <i class="fa fa-exclamation-circle" style="font-size:18px;color:#ef4444;flex-shrink:0;"></i>
+            <span id="leaveFormAlertMessage"></span>
+          </div>
+          <button type="button" onclick="$('#leaveFormAlertBox').slideUp(150);" style="background:none;border:none;color:#991b1b;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;" title="Dismiss">&times;</button>
+        </div>
+
+        <!-- Server-side Feedback Messages -->
+        @if (TempData["SuccessMessage"] != null)
+        {
+          <div style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:8px;padding:12px 16px;margin-bottom:18px;font-weight:600;display:flex;align-items:center;gap:10px;font-size:13.5px;">
+            <i class="fa fa-check-circle" style="font-size:18px;color:#10b981;"></i>
+            <span>@TempData["SuccessMessage"]</span>
+          </div>}
+
+        @if (TempData["ErrorMessage"] != null)
+        {
+          <div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:12px 16px;margin-bottom:18px;font-weight:600;display:flex;align-items:center;gap:10px;font-size:13.5px;">
+            <i class="fa fa-exclamation-circle" style="font-size:18px;color:#ef4444;"></i>
+            <span>@TempData["ErrorMessage"]</span>
+          </div>}
+
+        @if (isFormSubmitted)
+        {
+          <div class="card-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <span style="font-size:13px;padding:4px 12px;background:#eff6ff;color:var(--theme-color, #3B7DFD);border-radius:6px;font-weight:700;">
+                @form.ApplicationNo
+              </span>
+            </div>
+          </div>}
+
+        @if (isRejected)
+        {
+          <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:18px;display:flex;align-items:center;gap:10px;color:#991b1b;font-size:13.5px;">
+            <i class="fa fa-info-circle" style="font-size:16px;color:#ef4444;"></i>
+            <span><strong>This application was @form.Status.</strong> The inputs below have been enabled so you can modify your leave dates or reason and resubmit it back for approval.</span>
+          </div>}
+
+        @Html.HiddenFor(m => m.Form.EmployeeId)
+        @Html.HiddenFor(m => m.Form.EmployeeName)
+        <input type="hidden" name="Form.DepartmentName" value="IT Software" />
+
+        @{ var LeaveReasonError = (ViewData.ModelState["Form.LeaveReason"] != null && ViewData.ModelState["Form.LeaveReason"].Errors.Count > 0)
+ ? ViewData.ModelState["Form.LeaveReason"].Errors[0].ErrorMessage
+ : null;
+          var fromDateError = (ViewData.ModelState["Form.FromDate"] != null && ViewData.ModelState["Form.FromDate"].Errors.Count > 0)
+              ? ViewData.ModelState["Form.FromDate"].Errors[0].ErrorMessage
+              : null;
+          var reasonError = (ViewData.ModelState["Form.Reason"] != null && ViewData.ModelState["Form.Reason"].Errors.Count > 0)
+              ? ViewData.ModelState["Form.Reason"].Errors[0].ErrorMessage
+              : null; }
+
+        <div class="form-grid">
+          <div class="form-group-custom">
+            <label>Leave Reason <span style="color:#ef4444;">*</span></label>
+            @if (!canEditAndResubmit)
+            {
+              @Html.TextBoxFor(m => m.Form.LeaveReason, new { @class = "form-control-custom", @readonly = "readonly" }) }
+            else
+            {
+              @Html.DropDownListFor(m => m.Form.LeaveReason, new List<SelectListItem>
+              {
+                              new SelectListItem { Text = "Select Leave Reason", Value = "" },
+                              new SelectListItem { Text = "Hospital", Value = "Hospital" },
+                              new SelectListItem { Text = "Family Function", Value = "Family Function" },
+                              new SelectListItem { Text = "Death", Value = "Death" },
+                              new SelectListItem { Text = "Bank Work", Value = "Bank Work" },
+                              new SelectListItem { Text = "Other", Value = "Other" }
+                              }, new { @class = "form-control-custom", id = "LeaveReason" })}
+            <div id="LeaveReasonError" class="field-validation-error" style="@(!string.IsNullOrEmpty(LeaveReasonError) ? "display:block;" : "display:none;")color:#ef4444;font-size:12px;font-weight:600;margin-top:4px;line-height:1.3;">@LeaveReasonError</div>
+          </div>
+
+          <div class="form-group-custom">
+            <label>Leave Period (Start Date - End Date) <span style="color:#ef4444;">*</span></label>
+            @if (!canEditAndResubmit)
+            {
+              var dateDisplay = "-";
+              if (form.FromDate.HasValue && form.ToDate.HasValue)
+              {
+                dateDisplay = form.FromDate.Value.Date == form.ToDate.Value.Date
+                  ? form.FromDate.Value.ToString("dd-MMM-yyyy")
+                  : form.FromDate.Value.ToString("dd-MMM-yyyy") + " - " + form.ToDate.Value.ToString("dd-MMM-yyyy");
+              }
+              else if (form.FromDate.HasValue)
+              {
+                dateDisplay = form.FromDate.Value.ToString("dd-MMM-yyyy");
+              }
+              <input type="text" class="form-control-custom" value="@dateDisplay" readonly="readonly" style="background:#f8fafc;cursor:not-allowed;" />
+              @Html.HiddenFor(m => m.Form.FromDate, new { id = "FromDate" })
+              @Html.HiddenFor(m => m.Form.ToDate, new { id = "ToDate" }) }
+            else
+            {
+              var initialDate = "";
+              if (form.FromDate.HasValue && form.ToDate.HasValue)
+              {
+                initialDate = form.FromDate.Value.Date == form.ToDate.Value.Date
+                  ? form.FromDate.Value.ToString("dd-MMM-yyyy")
+                  : form.FromDate.Value.ToString("dd-MMM-yyyy") + " - " + form.ToDate.Value.ToString("dd-MMM-yyyy");
+              }
+              else if (form.FromDate.HasValue)
+              {
+                initialDate = form.FromDate.Value.ToString("dd-MMM-yyyy");
+              }
+              <div style="position:relative;" id="leaveDateWrapper">
+                <input type="text" id="leaveDateRangePicker" class="form-control-custom date-input-field no-custom-datepicker" value="@initialDate" placeholder="Click to select single date or date range..." readonly="readonly" style="background:#ffffff;cursor:pointer;@(!string.IsNullOrEmpty(fromDateError) ? "border-color:#ef4444;box-shadow:0 0 0 3px rgba(239, 68, 68, 0.15);" : "")" />
+              </div>
+              <input type="hidden" id="FromDate" name="Form.FromDate" value="@(form.FromDate.HasValue ? form.FromDate.Value.ToString("dd-MM-yyyy") : "")" />
+              <input type="hidden" id="ToDate" name="Form.ToDate" value="@(form.ToDate.HasValue ? form.ToDate.Value.ToString("dd-MM-yyyy") : "")" />
+              <div id="leaveDateError" class="field-validation-error" style="@(!string.IsNullOrEmpty(fromDateError) ? "display:block;" : "display:none;")color:#ef4444;font-size:12px;font-weight:600;margin-top:4px;line-height:1.3;">@fromDateError</div>}
+          </div>
+
+          <div class="form-group-custom">
+            <label>Total Days</label>
+            <div style="position:relative;">
+              @Html.TextBoxFor(m => m.Form.TotalDays, "{0:0}", new { @class = "form-control-custom", id = "TotalDays", @readonly = "readonly", placeholder = "Auto-calculated", style = "padding-right:36px;font-weight:600;background:#f8fafc;cursor:default;" })
+              <i class="fa fa-calculator" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--gray, #94A3B8);font-size:15px;pointer-events:none;" title="Auto-calculated from leave dates"></i>
+            </div>
+          </div>
+
+          <div class="form-group-custom">
+            <label>Contact During Leave</label>
+            @if (!canEditAndResubmit)
+            {
+              @Html.TextBoxFor(m => m.Form.ContactDuringLeave, new { @class = "form-control-custom", @readonly = "readonly" }) }
+            else
+            {
+              @Html.TextBoxFor(m => m.Form.ContactDuringLeave, new { @class = "form-control-custom", placeholder = "Phone / Email" })}
+          </div>
+        </div>
+
+        <div class="form-group-custom" style="margin-top:18px;">
+          <label>Reason for Leave <span style="color:#ef4444;">*</span></label>
+          @if (!canEditAndResubmit)
+          {
+            @Html.TextAreaFor(m => m.Form.Reason, new { @class = "form-control-custom", @readonly = "readonly" }) }
+          else
+          {
+            @Html.TextAreaFor(m => m.Form.Reason, new { @class = "form-control-custom", id = "Reason", rows = 3, placeholder = "Enter reason for leave..." })
+            <div id="leaveReasonError" class="field-validation-error" style="@(!string.IsNullOrEmpty(reasonError) ? "display:block;" : "display:none;")color:#ef4444;font-size:12px;font-weight:600;margin-top:4px;line-height:1.3;">@reasonError</div>}
+        </div>
+      </div> if (isFormSubmitted)
+      { <!-- Live Approval Status Card (Synchronized with Head/HOD side) -->
+        <div class="status-card">
+          <div class="card-section-title">
+            <span>Approval Status Tracking</span>
+            <span style="font-size:12.5px;color:#64748b;font-weight:normal;">
+              <i class="fa fa-info-circle"></i> Live synchronized status
+            </span>
+          </div>
+
+          <div style="overflow-x:auto;">
+            <table class="status-table">
+              <thead>
+                <tr>
+                  <th style="width:14%;">LEVEL</th>
+                  <th style="width:22%;">APPROVER</th>
+                  <th style="width:16%;">STATUS</th>
+                  <th style="width:20%;">ACTION DATE</th>
+                  <th style="width:28%;">COMMENTS</th>
+                </tr>
+              </thead>
+              <tbody>
+                @if (form.ApprovalStatusList != null && form.ApprovalStatusList.Count > 0)
+                {
+                  foreach (var item in form.ApprovalStatusList)
+                  {
+                    string badgeClass = "badge-pending";
+                    if (item.Status == "Submitted" || item.Status == "Approved")
+                    {
+                      badgeClass = "badge-submitted";
+                    }
+                    else if (item.Status.StartsWith("Reject"))
+                    {
+                      badgeClass = "badge-rejected";
+                    }
+                    else if (item.Status == "Skipped")
+                    {
+                      badgeClass = "badge-skipped";
+                    }
+
+                    <tr>
+                      <td><strong>@(item.Level). @item.ApproverRole</strong></td>
+                      <td><strong>@item.ApproverName</strong></td>
+                      <td>
+                        <span class="status-badge @badgeClass">
+                          @item.Status
+                        </span>
+                      </td>
+                      <td>
+                        @(item.ActionDate.HasValue ? item.ActionDate.Value.ToString("dd-MMM-yyyy hh:mm tt") : "-")
+                      </td>
+
+                      <td>@item.Comments</td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </div> }
+
+      if (!isFormSubmitted || isRejected)
+      { <!-- Bottom Actions -->
+        <div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:24px;">
+          <a href="@Url.Action("Index", "TicketCenter")" class="btn-cancel-leave">
+            Cancel
+          </a>
+          @if (!isFormSubmitted)
+          {
+            <button type="submit" class="btn-submit-leave btn" id="btnSubmitLeave">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+              <span>Submit Leave</span>
+            </button> }
+          else if (isRejected)
+          {
+            <button type="submit" class="btn-submit-leave btn" id="btnSubmitLeave">
+              <i class="fa fa-repeat"></i> Update & Resubmit Application
+            </button>}
+        </div> }
+    } @* end if (!showHistoryOnly) *@}
+
+  @* My Leave History table:
+    In history-only mode show for normal employees; for Head/HOD/Admin with allEmpData, hide so only All Employees Leave Records is shown *@
+  @if ((showHistoryOnly && !hasAllEmpData) || (!showHistoryOnly && !isFormSubmitted && Model.Applications != null && Model.Applications.Count > 0))
+  {
+    <div class="history-card" id="history">
+      <div class="leave-header-card">
+        <span><i class="fa fa-history"></i>My Leave History</span>
+      </div>
+
+      <div class="leave-table-container">
+        <table class="status-table">
+          <thead>
+            <tr>
+              <th style="width:15%;">APPLICATION #</th>
+              <th style="width:16%;">LEAVE REASON</th>
+              <th style="width:14%;">FROM</th>
+              <th style="width:14%;">TO</th>
+              <th style="width:10%;">DAYS</th>
+              <th style="width:15%;">STATUS</th>
+              <th style="width:16%;">APPLIED ON</th>
+            </tr>
+          </thead>
+          <tbody>
+            @foreach (var app in Model.Applications)
+            {
+              <tr class="clickable-leave-row" data-id="@app.Id" title="Click to view details of application #@app.ApplicationNo">
+                <td><strong style="color:var(--theme-color, #3B7DFD);">@app.ApplicationNo</strong></td>
+                <td>@app.LeaveReason</td>
+                <td>@(app.FromDate.HasValue ? app.FromDate.Value.ToString("dd-MMM-yyyy") : "-")</td>
+                <td>@(app.ToDate.HasValue ? app.ToDate.Value.ToString("dd-MMM-yyyy") : "-")</td>
+                <td><strong>@(app.TotalDays.HasValue ? app.TotalDays.Value.ToString("0") : "0")</strong></td>
+                <td>
+                  <span class="status-badge @(app.Status.Contains("Approved") ? "badge-submitted" : (app.Status.Contains("Reject") ? "badge-rejected" : "badge-pending"))">
+                    @app.Status
+                  </span>
+                </td>
+                <td>@app.CreatedOn.ToString("dd-MMM-yyyy")</td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            @{ var totalLeaveDays = Model.Applications.Sum(a => a.TotalDays ?? 0);
+              var totalRequests = Model.Applications.Count; }
+            <tr style="background:#f8fafc;font-weight:700;border-top:2px solid var(--border-color, #E2E8F0);">
+              <td colspan="4" style="text-align:right;color:#334155;padding:12px 16px;">
+                Total Leaves:
+              </td>
+              <td style="color:var(--theme-color, #3B7DFD);font-size:14px;padding:12px 16px;">
+                <strong>@totalLeaveDays.ToString("0") Days</strong>
+              </td>
+              <td colspan="2" style="color:#64748b;font-size:12.5px;padding:12px 16px;">
+                (@totalRequests @(totalRequests == 1 ? "request" : "requests"))
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>}
+
+  @if (isFormSubmitted && !showHistoryOnly)
+  {
+    <div style="display:flex;justify-content:flex-end;align-items:center;margin-top:20px;margin-bottom:30px;">
+      <a href="@Url.Action("LeaveApplications", "LeaveManagement")" class="btn-submit-leave btn">
+        <i class="fa fa-arrow-left"></i> Back to Apply Form
+      </a>
+    </div> } @* ============================================================ *@ @* ALL EMPLOYEES LEAVE RECORDS – Visible to Head & HOD only    *@ @* in the My Leave History (history-only) view                 *@ @* ============================================================ *@
+  @if (hasAllEmpData)
+  {
+    var allApps = Model.AllEmployeesLeaveHistory;
+    var todayDate = DateTime.Today;
+    var currentlyOnLeave2 = allApps.Where(a => a.ApplicationStatus == "Approved"
+        && a.FromDate.HasValue && a.ToDate.HasValue
+        && a.FromDate.Value.Date <= todayDate && a.ToDate.Value.Date >= todayDate).ToList();
+    var distinctEmpNames = allApps.Where(a => !string.IsNullOrEmpty(a.EmployeeName))
+        .Select(a => a.EmployeeName).Distinct().OrderBy(e => e).ToList();
+    var distinctDeptNames = allApps.Where(a => !string.IsNullOrEmpty(a.DepartmentName))
+        .Select(a => a.DepartmentName).Distinct().OrderBy(d => d).ToList();
+    <div class="history-card" style="margin-top:0;" id="allEmpSection">
+      <div class="leave-header-card">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span><i class="fa fa-users"></i>All Employees Leave Records</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          @if (currentlyOnLeave2.Count > 0)
+          {
+            <span style="background:#ef4444;color:#ffffff;font-size:12px;padding:4px 12px;border-radius:16px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+              <i class="fa fa-user-times"></i> @currentlyOnLeave2.Count Employee(s) On Leave Today
+            </span> }
+          else
+          {
+            <span style="background:#10b981;color:#ffffff;font-size:12px;padding:4px 12px;border-radius:16px;font-weight:600;display:inline-flex;align-items:center;gap:5px;">
+              <i class="fa fa-check-circle"></i> All Employees Available Today
+            </span>}
+        </div>
+      </div>
+
+      <!-- Filter bar -->
+      <div class="leave-filter-bar">
+        <div class="filter-item" style="width:230px;">
+          <label class="filter-label">Date</label>
+          <div style="position:relative;width:100%;">
+            <input type="text" id="ae2FilterDateRange" class="filter-input" placeholder="Select date..." readonly="readonly" style="background:#ffffff;cursor:pointer;padding-right:44px;" />
+            <i class="fa fa-times-circle" id="ae2BtnClearDate" title="Clear date" style="position:absolute;right:34px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:14px;cursor:pointer;display:none;z-index:2;"></i>
+            <div class="filter-calendar-icon" style="position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none;display:flex;align-items:center;justify-content:center;">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+                <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" stroke="#98A2B3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+        <div class="filter-item" style="width:230px;">
+          <label class="filter-label">Employee</label>
+          <select id="ae2FilterEmp" class="filter-employee-select" style="width:100%;">
+            <option value="">All Employees</option>
+            @foreach (var emp in distinctEmpNames)
+            {
+              <option value="@emp">@emp</option>
+            }
+          </select>
+        </div>
+        <!-- Status Dropdown Filter -->
+        <div class="filter-item" style="width:210px;">
+          <label class="filter-label">Status</label>
+          <select id="ae2FilterStatus" class="filter-status-select" style="width:100%;">
+            <option value="">All Status</option>
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+        </div>
+        <div class="filter-item" style="align-self:flex-end;">
+          <button type="button" id="ae2BtnTodayLeaveFilter" class="btn-today-filter" title="Show all employees on leave today">
+            <i class="fa fa-clock-o"></i> Today's Leaves
+          </button>
+        </div>
+        <div class="filter-item" style="align-self:flex-end;">
+          <button type="button" id="ae2BtnReset" class="btn-reset-filter" title="Reset all filters">
+            <i class="fa fa-refresh"></i> Reset
+          </button>
+        </div>
+      </div>
+
+      <div class="leave-table-container">
+        <table class="history-table" id="ae2Table">
+          <thead>
+            <tr>
+              <th style="width:11%;">APP #</th>
+              <th style="width:15%;">EMPLOYEE</th>
+              <th style="width:11%;">DESIGNATION</th>
+              <th style="width:11%;">DEPARTMENT</th>
+              <th style="width:12%;">LEAVE Reason</th>
+              <th style="width:10%;">FROM</th>
+              <th style="width:10%;">TO</th>
+              <th style="width:6%;">DAYS</th>
+              <th style="width:10%;">TODAY</th>
+              <th style="width:10%;">STATUS</th>
+            </tr>
+          </thead>
+          <tbody>
+            @foreach (var ap in allApps)
+            {
+              bool onLeaveToday = ap.ApplicationStatus == "Approved"
+                  && ap.FromDate.HasValue && ap.ToDate.HasValue
+                  && ap.FromDate.Value.Date <= todayDate && ap.ToDate.Value.Date >= todayDate;
+              <tr class="clickable-leave-row ae2-row"
+                  data-id="@ap.LeaveApplicationId"
+                  data-employee="@(ap.EmployeeName ?? "")"
+                  data-department="@(ap.DepartmentName ?? "")"
+                  data-from="@(ap.FromDate.HasValue ? ap.FromDate.Value.ToString("yyyy-MM-dd") : "")"
+                  data-to="@(ap.ToDate.HasValue ? ap.ToDate.Value.ToString("yyyy-MM-dd") : "")"
+                  data-onleave="@(onLeaveToday ? "1" : "0")"
+                  data-status="@(ap.ApplicationStatus ?? "")"
+                  data-days="@(ap.TotalDays.HasValue ? ap.TotalDays.Value.ToString("0") : "0")"
+                  title="Click to view details">
+                <td><strong style="color:var(--theme-color, #3B7DFD);">@ap.ApplicationNo</strong></td>
+                <td><strong>@ap.EmployeeName</strong></td>
+                <td>@(string.IsNullOrEmpty(ap.Designation) ? "Employee" : ap.Designation)</td>
+                <td>@ap.DepartmentName</td>
+                <td>@ap.LeaveReason</td>
+                <td>@(ap.FromDate.HasValue ? ap.FromDate.Value.ToString("dd-MMM-yyyy") : "-")</td>
+                <td>@(ap.ToDate.HasValue ? ap.ToDate.Value.ToString("dd-MMM-yyyy") : "-")</td>
+                <td><strong>@(ap.TotalDays.HasValue ? ap.TotalDays.Value.ToString("0") : "0")</strong></td>
+                <td>
+                  @if (onLeaveToday)
+                  {
+                    <span class="status-badge badge-rejected" style="font-size:11.5px;padding:3px 9px;"><i class="fa fa-clock-o"></i> On Leave</span> }
+                  else if (ap.ApplicationStatus == "Approved")
+                  {
+                    <span class="status-badge badge-submitted" style="font-size:11.5px;padding:3px 9px;"><i class="fa fa-check"></i> Available</span> }
+                  else
+                  {
+                    <span style="color:#94a3b8;font-size:12px;">-</span>}
+                </td>
+                <td>
+                  <span class="status-badge @(ap.ApplicationStatus.Contains("Approved") ? "badge-submitted" : (ap.ApplicationStatus.Contains("Reject") ? "badge-rejected" : "badge-pending"))">
+                    @ap.ApplicationStatus
+                  </span>
+                </td>
+              </tr>
+            }
+            <tr id="ae2NoRecords" style="display:none;">
+              <td colspan="10" style="text-align:center;padding:30px;color:#64748b;">
+                <i class="fa fa-search" style="font-size:22px;margin-bottom:8px;color:#94a3b8;display:block;"></i>
+                No records matched the selected filters.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>}
+
+  <!-- LEAVE QUICK DETAILS DRAWER OVERLAY & CONTAINER -->
+
+  <div id="tdLeaveDrawerBackdrop" class="td-drawer-backdrop" onclick="closeLeaveDrawer()"></div>
+  <div id="tdLeaveDrawer" class="td-drawer-container">
+    <div id="tdLeaveDrawerContent">
+      <!-- Content dynamically injected via AJAX -->
+    </div>
+  </div>
+
+  @section scripts
+{
+    @Scripts.Render("~/bundles/select2")
+    <script type="text/javascript" src="~/Scripts/moment.min.js"></script>
+    <script type="text/javascript" src="~/Scripts/daterangepicker.min.js"></script>
+    <script type="text/javascript" src="~/date-picker/js/date-picker.js"></script>
+
+    <script type="text/javascript">
+    window.openLeaveDrawer = function (leaveAppId) {
+      var $drawer = $('#tdLeaveDrawer');
+      var $backdrop = $('#tdLeaveDrawerBackdrop');
+      var $content = $('#tdLeaveDrawerContent');
+
+      // Render loading spinner
+      $content.html(
+        '<div class="td-drawer-spinner" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--theme-color, #3B7DFD);gap:12px;padding:60px 20px;">' +
+          '<i class="fa fa-spinner fa-spin" style="font-size:36px;"></i>' +
+          '<span style="font-weight:600;font-size:14px;color:#334155;">Loading leave details...</span>' +
+        '</div>'
+      );
+
+      // Highlight selected row in table
+      $('.status-table tbody tr').removeClass('td-selected-row');
+      $('.status-table tbody tr[data-id="' + leaveAppId + '"]').addClass('td-selected-row');
+
+      $backdrop.addClass('active');
+      $drawer.addClass('active');
+      document.body.style.overflow = 'hidden';
+
+      // Fetch quick details via AJAX
+      var baseUrl = '@Url.Action("LeaveQuickDetails", "LeaveManagement")';
+      if (!baseUrl) {
+        baseUrl = '@Url.Content("~/leave/LeaveQuickDetails")';
+      }
+      var url = baseUrl + (baseUrl.indexOf('?') >= 0 ? '&' : '?') + 'id=' + leaveAppId;
+      console.log('Drawer fetching URL:', url);
+      $.ajax({
+        url: url,
+        type: 'GET',
+        cache: false,
+        success: function (html) {
+          $content.html(html);
+        },
+        error: function (xhr, status, error) {
+          $content.html(
+            '<div style="padding:40px 20px;text-align:center;color:#ef4444;">' +
+              '<i class="fa fa-exclamation-triangle" style="font-size:36px;margin-bottom:12px;"></i>' +
+              '<div style="font-size:15px;font-weight:700;">Could not load leave details</div>' +
+              '<div style="font-size:13px;color:#64748b;margin-top:6px;">' + (xhr.status === 404 ? 'Leave application was not found.' : 'An error occurred while fetching the details.') + '</div>' +
+              '<button type="button" class="btn btn-default btn-sm" onclick="closeLeaveDrawer()" style="margin-top:16px;border-radius:6px;font-weight:600;">Close</button>' +
+            '</div>'
+          );
+        }
+      });
+    };
+
+    window.closeLeaveDrawer = function () {
+      $('#tdLeaveDrawer').removeClass('active');
+      $('#tdLeaveDrawerBackdrop').removeClass('active');
+      $('.status-table tbody tr').removeClass('td-selected-row');
+      $('.daterangepicker').hide();
+      document.body.style.overflow = '';
+    };
+
+    $(function () {
+      // Row click on past applications table to open side drawer
+      $(document).on('click', '.clickable-leave-row', function (e) {
+        if ($(e.target).closest('a, button, input, select, textarea').length > 0) {
+          return;
+        }
+        var appId = $(this).data('id');
+        if (appId) {
+          openLeaveDrawer(appId);
+        }
+      });
+
+      // Escape key to close drawer
+      $(document).on('keydown', function (e) {
+        if (e.key === 'Escape' || e.keyCode === 27) {
+          closeLeaveDrawer();
+        }
+      });
+      var isFormSubmitted = @(isFormSubmitted ? "true" : "false");
+      var isResubmitMode = @(isRejected ? "true" : "false");
+      var currentAppId = @(form.Id);
+      var hasPendingApp = @(Model.HasPendingApplication ? "true" : "false");
+
+      var pastApps = [
+        @if (Model.Applications != null)
+        {
+          foreach (var a in Model.Applications)
+          {
+            <text>{
+              id: @a.Id,
+              appNo: '@(a.ApplicationNo ?? "")',
+              status: '@(a.Status ?? "")',
+              from: '@(a.FromDate.HasValue ? a.FromDate.Value.ToString("yyyy-MM-dd") : "")',
+              to: '@(a.ToDate.HasValue ? a.ToDate.Value.ToString("yyyy-MM-dd") : "")'
+            },</text>
+          }
+        }
+      ];
+
+      // Inline Error Helpers
+      function setDateError(msg) {
+        if (msg) {
+          $('#leaveDateError').text(msg).show();
+          $('#leaveDateRangePicker').css({
+            'border-color': '#ef4444',
+            'box-shadow': '0 0 0 3px rgba(239, 68, 68, 0.15)'
+          });
+        } else {
+          $('#leaveDateError').text('').hide();
+          $('#leaveDateRangePicker').css({
+            'border-color': '',
+            'box-shadow': ''
+          });
+        }
+      }
+
+      function setTypeError(msg) {
+        if (msg) {
+          $('#leaveTypeError').text(msg).show();
+          $('#LeaveReason').css({
+            'border-color': '#ef4444',
+            'box-shadow': '0 0 0 3px rgba(239, 68, 68, 0.15)'
+          });
+        } else {
+          $('#leaveTypeError').text('').hide();
+          $('#LeaveReason').css({
+            'border-color': '',
+            'box-shadow': ''
+          });
+        }
+      }
+
+      function setReasonError(msg) {
+        if (msg) {
+          $('#leaveReasonError').text(msg).show();
+          $('#Reason').css({
+            'border-color': '#ef4444',
+            'box-shadow': '0 0 0 3px rgba(239, 68, 68, 0.15)'
+          });
+        } else {
+          $('#leaveReasonError').text('').hide();
+          $('#Reason').css({
+            'border-color': '',
+            'box-shadow': ''
+          });
+        }
+      }
+
+      function validateLeaveDates(startM, endM) {
+        if (!startM || !startM.isValid() || !endM || !endM.isValid()) {
+          return 'Please select your Leave Date.';
+        }
+
+        // 1. Past Date Check
+        var today = moment().startOf('day');
+        if (startM.clone().startOf('day').isBefore(today) && !isResubmitMode) {
+          return "You can't choose a previous date. Please select the current date or a later date.";
+        }
+
+        // 2. Max Days Check (up to 10 days)
+        var selectedDays = endM.diff(startM, 'days') + 1;
+        if (selectedDays > 10) {
+          return 'Leave Period cannot exceed 10 days. Please select up to 10 days only.';
+        }
+
+        // 3. Duplicate / Overlapping Date Check:
+        var selectedStart = startM.clone().startOf('day');
+        var selectedEnd = endM.clone().endOf('day');
+
+        for (var i = 0; i < pastApps.length; i++) {
+          var pApp = pastApps[i];
+          if (pApp.id === currentAppId) continue;
+          if (!pApp.from || !pApp.to) continue;
+          // Ignore rejected applications from blocking new leave dates
+          if (pApp.status && pApp.status.indexOf('Reject') >= 0) continue;
+
+          var pStart = moment(pApp.from, 'YYYY-MM-DD').startOf('day');
+          var pEnd = moment(pApp.to, 'YYYY-MM-DD').endOf('day');
+
+          if (pStart.isValid() && pEnd.isValid()) {
+            // Check if ranges overlap: (StartA <= EndB) and (EndA >= StartB)
+            if (selectedStart.isSameOrBefore(pEnd) && selectedEnd.isSameOrAfter(pStart)) {
+              return "You already have a leave application for the selected date(s).";
+            }
+          }
+        }
+
+        return null;
+      }
+
+      var $picker = $('#leaveDateRangePicker');
+      var $pickerWrapper = $('#leaveDateWrapper');
+      if ($picker.length && $pickerWrapper.length && typeof DualDatePicker === 'function') {
+        $pickerWrapper.find('.date-picker-dropdown').remove();
+        $pickerWrapper.find('.input-icon, .input-chevron').remove();
+
+        var fromVal = $.trim($('#FromDate').val());
+        var toVal = $.trim($('#ToDate').val());
+        var sDate = fromVal ? moment(fromVal, ['DD-MM-YYYY', 'YYYY-MM-DD']).toDate() : new Date();
+        var eDate = toVal ? moment(toVal, ['DD-MM-YYYY', 'YYYY-MM-DD']).toDate() : new Date();
+
+        window.leaveAppDualDatePicker = new DualDatePicker($pickerWrapper[0], {
+          startDate: sDate,
+          endDate: eDate,
+          placeholder: 'Click to select single date or date range...',
+          todayDate: new Date(),
+          disableSunday: true,
+          onApply: function (start, end, formattedStr) {
+            if (start && end) {
+              var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+              var startStr = pad(start.getDate()) + '-' + pad(start.getMonth() + 1) + '-' + start.getFullYear();
+              var endStr = pad(end.getDate()) + '-' + pad(end.getMonth() + 1) + '-' + end.getFullYear();
+
+              var timeDiff = end.getTime() - start.getTime();
+              var totalDays = Math.round(timeDiff / (1000 * 3600 * 24)) + 1;
+              if (totalDays < 1) totalDays = 1;
+
+              $('#FromDate').val(startStr);
+              $('#ToDate').val(endStr);
+              $('#TotalDays').val(totalDays);
+
+              var startM = moment(start);
+              var endM = moment(end);
+              var dateError = validateLeaveDates(startM, endM);
+              if (dateError) {
+                setDateError(dateError);
+              } else {
+                setDateError(null);
+                hideFormAlert();
+              }
+            } else {
+              $('#FromDate').val('');
+              $('#ToDate').val('');
+              $('#TotalDays').val('');
+              setDateError(null);
+            }
+          },
+          onCancel: function () {
+            $('#FromDate').val('');
+            $('#ToDate').val('');
+            $('#TotalDays').val('');
+            setDateError(null);
+          }
+        });
+      }
+
+      function showFormAlert(msg) {
+        $('#leaveFormAlertMessage').text(msg);
+        $('#leaveFormAlertBox').css('display', 'flex').hide().slideDown(200);
+        var $topCard = $('.leave-header-card');
+        if ($topCard.length) {
+          $('html, body').animate({
+            scrollTop: $topCard.offset().top - 15
+          }, 250);
+        }
+      }
+
+      function hideFormAlert() {
+        $('#leaveFormAlertBox').slideUp(150);
+      }
+
+      $('#LeaveReason').on('change', function () {
+        if ($(this).val()) {
+          setTypeError(null);
+        }
+        hideFormAlert();
+      });
+
+      $('#Reason').on('input', function () {
+        if ($.trim($(this).val())) {
+          setReasonError(null);
+        }
+        hideFormAlert();
+      });
+
+      $('#leaveApplyForm').on('submit', function (e) {
+        var hasErrors = false;
+        var firstErrorElement = null;
+
+        var LeaveReason = $('#LeaveReason').val();
+        var fromDate = $('#FromDate').val();
+        var toDate = $('#ToDate').val();
+        var reason = $('#Reason').val();
+
+        // Validate Leave Reason
+        if (!leaveType) {
+          setTypeError('Please select a Leave Reason.');
+          hasErrors = true;
+          if (!firstErrorElement) firstErrorElement = $('#LeaveReason');
+        } else {
+          setTypeError(null);
+        }
+
+        // Validate Leave Period
+        if (!fromDate) {
+          setDateError('Please select your Leave Date.');
+          hasErrors = true;
+          if (!firstErrorElement) firstErrorElement = $('#leaveDateRangePicker');
+        } else {
+          if (!toDate) {
+            $('#ToDate').val(fromDate);
+            toDate = fromDate;
+          }
+
+          var startM = moment(fromDate, 'DD-MM-YYYY');
+          var endM = moment(toDate, 'DD-MM-YYYY');
+          var dateError = validateLeaveDates(startM, endM);
+
+          if (dateError) {
+            setDateError(dateError);
+            hasErrors = true;
+            if (!firstErrorElement) firstErrorElement = $('#leaveDateRangePicker');
+          } else {
+            setDateError(null);
+          }
+        }
+
+        // Validate Reason
+        if (!reason || !reason.trim()) {
+          setReasonError('Please provide a reason for leave.');
+          hasErrors = true;
+          if (!firstErrorElement) firstErrorElement = $('#Reason');
+        } else {
+          setReasonError(null);
+        }
+
+        if (hasErrors) {
+          if (firstErrorElement && firstErrorElement.length) {
+            firstErrorElement.focus();
+            $('html, body').animate({
+              scrollTop: firstErrorElement.offset().top - 100
+            }, 200);
+          }
+          e.preventDefault();
+          return false;
+        }
+
+        $('#btnSubmitLeave').prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Submitting...');
+        return true;
+      });
+
+      // Smooth scroll to #history if arrived via My Leave History navigation link
+      if (window.location.hash === '#history') {
+        var $hist = $('#history');
+        if ($hist.length) {
+          setTimeout(function () {
+            $('html, body').animate({
+              scrollTop: $hist.offset().top - 20
+            }, 350);
+          }, 100);
+        }
+      }
+
+      // ── All Employees grid filters ──
+      var ae2FilterStartDate = null;
+      var ae2FilterEndDate = null;
+
+      var $ae2DateRange = $('#ae2FilterDateRange');
+      if ($ae2DateRange.length) {
+        if (typeof $.fn.customDatePicker === 'function') {
+          $ae2DateRange.customDatePicker({
+            format: 'dd-mmm-yyyy',
+            onSelect: function (formattedText, pickedDate) {
+              if (pickedDate && moment(pickedDate).isValid()) {
+                ae2FilterStartDate = moment(pickedDate).startOf('day');
+                ae2FilterEndDate = moment(pickedDate).endOf('day');
+                $('#ae2BtnClearDate').show();
+              } else {
+                ae2FilterStartDate = null;
+                ae2FilterEndDate = null;
+                $('#ae2BtnClearDate').hide();
+              }
+              ae2ApplyFilters();
+            }
+          });
+        }
+
+        $ae2DateRange.on('change', function () {
+          var val = $.trim($(this).val());
+          if (val) {
+            var m = moment(val, ['DD-MMM-YYYY', 'D-MMM-YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD', 'MM/DD/YYYY', 'D MMM, YYYY', 'MMM DD, YYYY'], false);
+            if (m.isValid()) {
+              ae2FilterStartDate = m.clone().startOf('day');
+              ae2FilterEndDate = m.clone().endOf('day');
+              $('#ae2BtnClearDate').show();
+            } else {
+              ae2FilterStartDate = null;
+              ae2FilterEndDate = null;
+              $('#ae2BtnClearDate').hide();
+            }
+          } else {
+            ae2FilterStartDate = null;
+            ae2FilterEndDate = null;
+            $('#ae2BtnClearDate').hide();
+          }
+          ae2ApplyFilters();
+        });
+
+        $('#ae2BtnClearDate').on('click', function (e) {
+          e.stopPropagation();
+          ae2FilterStartDate = null;
+          ae2FilterEndDate = null;
+          $ae2DateRange.val('');
+          $(this).hide();
+          ae2ApplyFilters();
+        });
+      }
+
+      function ae2ApplyFilters() {
+        var selEmp = $.trim($('#ae2FilterEmp').val());
+        var selStatus = $.trim($('#ae2FilterStatus').val());
+        var matched = 0;
+        $('#ae2Table tbody tr.ae2-row').each(function () {
+          var emp = $.trim($(this).data('employee') || '');
+          var fromStr = $.trim($(this).data('from') || '');
+          var toStr = $.trim($(this).data('to') || '');
+          var statusStr = $.trim($(this).data('status') || '');
+
+          var show = true;
+
+          // Employee filter
+          if (selEmp && emp !== selEmp) {
+            show = false;
+          }
+
+          // Status filter
+          if (show && selStatus) {
+            if (selStatus === 'Pending') {
+              if (statusStr.toLowerCase().indexOf('pending') === -1) {
+                show = false;
+              }
+            } else if (selStatus === 'Approved') {
+              if (statusStr.toLowerCase().indexOf('approved') === -1) {
+                show = false;
+              }
+            } else if (selStatus === 'Rejected') {
+              if (statusStr.toLowerCase().indexOf('reject') === -1) {
+                show = false;
+              }
+            }
+          }
+
+          // Date filter (matches TicketDesk SVN logic: row duration [from, to] must cover selected filter range)
+          if (show && ae2FilterStartDate && ae2FilterEndDate) {
+            if (statusStr.toLowerCase().indexOf('reject') >= 0) {
+              show = false;
+            } else if (!fromStr) {
+              show = false;
+            } else {
+              var rStart = moment(fromStr, 'YYYY-MM-DD').startOf('day');
+              var rEnd = toStr ? moment(toStr, 'YYYY-MM-DD').endOf('day') : rStart.clone().endOf('day');
+              if (rStart.isValid() && rEnd.isValid()) {
+                if (rStart.isAfter(ae2FilterEndDate) || rEnd.isBefore(ae2FilterStartDate)) {
+                  show = false;
+                }
+              } else {
+                show = false;
+              }
+            }
+          }
+
+          $(this).toggle(show);
+          if (show) matched++;
+        });
+        $('#ae2NoRecords').toggle(matched === 0);
+      }
+
+      if ($.fn.select2) {
+        $('#ae2FilterEmp').select2({
+          placeholder: "All Employees",
+          allowClear: false,
+          width: '100%'
+        }).on('change', ae2ApplyFilters);
+
+        $('#ae2FilterStatus').select2({
+          placeholder: "All Status",
+          allowClear: false,
+          width: '100%'
+        }).on('change', ae2ApplyFilters);
+      } else {
+        $('#ae2FilterEmp').on('change', ae2ApplyFilters);
+        $('#ae2FilterStatus').on('change', ae2ApplyFilters);
+      }
+
+      // Today's leaves filter button click handler
+      $('#ae2BtnTodayLeaveFilter').on('click', function () {
+        var today = moment().format('YYYY-MM-DD');
+        ae2FilterStartDate = moment().startOf('day');
+        ae2FilterEndDate = moment().endOf('day');
+        $('#ae2FilterDateRange').val(moment().format('DD-MMM-YYYY'));
+        $('#ae2BtnClearDate').show();
+        if ($.fn.select2) {
+          $('#ae2FilterEmp').select2('val', '');
+          $('#ae2FilterStatus').select2('val', '');
+        } else {
+          $('#ae2FilterEmp').val('');
+          $('#ae2FilterStatus').val('');
+        }
+        var matched = 0;
+        $('#ae2Table tbody tr.ae2-row').each(function () {
+          var onLeave = $(this).data('onleave');
+          var show = (onLeave == '1' || onLeave == 1);
+          $(this).toggle(show);
+          if (show) matched++;
+        });
+        $('#ae2NoRecords').toggle(matched === 0);
+      });
+
+      $('#ae2BtnReset').on('click', function () {
+        $('#ae2FilterDateRange').val('');
+        $('#ae2BtnClearDate').hide();
+        ae2FilterStartDate = null;
+        ae2FilterEndDate = null;
+        if ($.fn.select2) {
+          $('#ae2FilterEmp').select2('val', '');
+          $('#ae2FilterStatus').select2('val', '');
+        } else {
+          $('#ae2FilterEmp').val('');
+          $('#ae2FilterStatus').val('');
+        }
+        ae2ApplyFilters();
+      });
+
+      // Row click opens drawer for all-employees rows too
+      $(document).on('click', '.ae2-row', function (e) {
+        if ($(e.target).closest('a, button').length) return;
+        var appId = $(this).data('id');
+        if (appId) openLeaveDrawer(appId);
+      });
+
+      // Auto-open leave drawer and smooth scroll to My Leave History if id is passed in URL query string (from notification click)
+      try {
+        var urlParams = new URLSearchParams(window.location.search);
+        var queryAppId = urlParams.get('id');
+        if (queryAppId) {
+          var parsedId = parseInt(queryAppId, 10);
+          if (parsedId > 0) {
+            setTimeout(function () {
+              openLeaveDrawer(parsedId);
+              if ($('#history').length) {
+                $('html, body').animate({
+                  scrollTop: $('#history').offset().top - 30
+                }, 300);
+              }
+            }, 250);
+          }
+        }
+      } catch (ex) { }
+    });
+    </script>
+  }

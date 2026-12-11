@@ -1,0 +1,330 @@
+@using TicketDesk.Domain.Model
+@{
+    var todayRuns = ViewBag.TodayRuns as IEnumerable<TaskRun> ?? new List<TaskRun>();
+    var workedTickets = ViewBag.WorkedTickets as Dictionary<int, Ticket> ?? new Dictionary<int, Ticket>();
+    var nextTickets = ViewBag.NextTickets as IEnumerable<Ticket> ?? new List<Ticket>();
+    var totalWorkedDuration = ViewBag.TotalWorkedDuration as string ?? "0h 0m";
+    var todayDateStr = ViewBag.TodayDateStr as string ?? DateTime.Today.ToString("dd MMM yyyy");
+
+    // Group today's runs by ticket to get total duration and latest remark per ticket
+    var groupedWorkedTickets = todayRuns
+        .GroupBy(r => r.TicketId)
+        .Select(g =>
+        {
+            var ticketId = g.Key;
+            var ticketObj = workedTickets.ContainsKey(ticketId) ? workedTickets[ticketId] : null;
+            double ticketSecs = 0;
+            foreach (var run in g)
+            {
+                var stop = run.StopDateTime ?? DateTime.Now;
+                var dur = (stop - run.StartDateTime).TotalSeconds;
+                if (dur > 0) ticketSecs += dur;
+            }
+            var tSpan = TimeSpan.FromSeconds(ticketSecs);
+            var durStr = string.Format("{0}h {1}m", (int)tSpan.TotalHours, tSpan.Minutes);
+            var latestRemark = g.Where(r => !string.IsNullOrWhiteSpace(r.StopRemark))
+                                .OrderByDescending(r => r.StopDateTime ?? r.StartDateTime)
+                                .Select(r => r.StopRemark)
+                                .FirstOrDefault() ?? "";
+
+            return new
+            {
+                TicketId = ticketId,
+                Ticket = ticketObj,
+                DurationStr = durStr,
+                TotalSeconds = ticketSecs,
+                LatestRemark = latestRemark,
+                RunsCount = g.Count()
+            };
+        })
+        .ToList();
+}
+
+<style>
+    .modal-backdrop,
+    .modal-backdrop.in,
+    .modal-backdrop.fade.in {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        background-color: rgba(15, 23, 42, 0.65) !important;
+        opacity: 1 !important;
+        z-index: 1055 !important;
+    }
+    #dailySummaryModal.modal {
+        z-index: 1060 !important;
+        padding: 0 !important;
+        overflow-y: auto !important;
+    }
+    #dailySummaryModal .modal-dialog {
+        width: 840px !important;
+        max-width: 94vw !important;
+        margin: 40px auto !important;
+        display: block !important;
+    }
+    #dailySummaryModal .modal-content {
+        border-radius: 16px !important;
+        border: none !important;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25) !important;
+        background: #ffffff !important;
+        padding: 0 !important;
+        overflow: hidden;
+    }
+    #dailySummaryModal .kira-modal-header {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        padding: 20px 24px !important;
+        border-bottom: 1px solid #E2E8F0 !important;
+        background: #ffffff !important;
+    }
+    #dailySummaryModal .kira-modal-title {
+        font-size: 20px !important;
+        font-weight: 700 !important;
+        color: #0F172A !important;
+        margin: 0 !important;
+        line-height: 1.2 !important;
+    }
+    #dailySummaryModal .kira-modal-actions {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 12px !important;
+    }
+    #dailySummaryModal .kira-btn-close {
+        background: #F1F5F9 !important;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 8px !important;
+        width: 32px !important;
+        height: 32px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        color: #64748B !important;
+        cursor: pointer !important;
+        transition: all 0.15s ease !important;
+        padding: 0 !important;
+    }
+    #dailySummaryModal .kira-btn-close:hover {
+        background: #E2E8F0 !important;
+        color: #0F172A !important;
+    }
+
+    .ds-sub-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        margin-bottom: 16px;
+        font-size: 13.5px;
+        color: #475569;
+    }
+    .ds-sub-header strong {
+        color: #3B7DFD;
+        font-weight: 700;
+    }
+
+    .ds-columns-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+    }
+    @@media (max-width: 768px) {
+        .ds-columns-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .ds-column-panel {
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+    }
+    .ds-column-header {
+        font-size: 14px;
+        font-weight: 700;
+        color: #0F172A;
+        margin-bottom: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 10px;
+    }
+
+    .ds-list-item {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 12px;
+        margin-bottom: 10px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        transition: border-color 0.15s ease;
+    }
+    .ds-list-item:last-child {
+        margin-bottom: 0;
+    }
+    .ds-list-item:hover {
+        border-color: #CBD5E1;
+    }
+    .ds-item-row-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 4px;
+    }
+    .ds-item-link {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: #0F172A !important;
+        text-decoration: none !important;
+    }
+    .ds-item-link:hover,
+    .ds-item-link:focus,
+    .ds-item-link:active {
+        color: #0F172A !important;
+        text-decoration: none !important;
+    }
+    .ds-item-meta {
+        font-size: 12px;
+        color: #64748B;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 4px;
+    }
+
+    .ds-prio-pill {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 6px;
+    }
+</style>
+
+<div class="modal fade kira-ticket-modal" id="dailySummaryModal" tabindex="-1" role="dialog" aria-labelledby="dailySummaryModalTitle" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            
+            <!-- Modal Header (Clean single title, no copy button) -->
+            <div class="kira-modal-header">
+                <h4 class="kira-modal-title" id="dailySummaryModalTitle">Daily Work & Next Tasks</h4>
+                <div class="kira-modal-actions">
+                    <button type="button" class="kira-btn-close" data-dismiss="modal" aria-label="Close" title="Close">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="kira-modal-body" style="padding: 20px 24px;">
+                
+                <!-- Clean Sub-Header Info Bar -->
+                <div class="ds-sub-header">
+                    <span>Date: <strong>@todayDateStr</strong></span>
+                    <span>Total Worked Today: <strong>@totalWorkedDuration</strong></span>
+                </div>
+
+                <!-- 2-Column Clean Lists Grid -->
+                <div class="ds-columns-grid">
+                    
+                    <!-- Left Column: Completed/Worked Today -->
+                    <div class="ds-column-panel">
+                        <div class="ds-column-header">
+                            <span>Worked Today</span>
+                            <span style="font-size: 12px; color: #64748B; font-weight: 600;">@groupedWorkedTickets.Count items</span>
+                        </div>
+                        <div style="flex: 1; overflow-y: auto; max-height: 380px; padding-right: 2px;">
+                            @if (groupedWorkedTickets.Any())
+                            {
+                                foreach (var item in groupedWorkedTickets)
+                                {
+                                    var title = item.Ticket != null ? item.Ticket.Title : ("Ticket #" + item.TicketId);
+                                    var category = item.Ticket != null && !string.IsNullOrEmpty(item.Ticket.Category) ? item.Ticket.Category : "General";
+                                    var status = item.Ticket != null ? item.Ticket.TicketStatus.ToString() : "Active";
+                                    var isResolved = status == "Resolved" || status == "Closed";
+
+                                    <div class="ds-list-item">
+                                        <div class="ds-item-row-top">
+                                            <a href="@Url.Action("Index", "Ticket", new { id = item.TicketId })" class="ds-item-link">#@item.TicketId - @title</a>
+                                            <span class="ds-prio-pill" style="background: @(isResolved ? "#DEF7EC" : "#EFF6FF"); color: @(isResolved ? "#03543F" : "#1D4ED8");">
+                                                @status
+                                            </span>
+                                        </div>
+                                        <div class="ds-item-meta">
+                                            <span>Category: <strong>@category</strong></span>
+                                            <span>Time: <strong>@item.DurationStr</strong></span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(item.LatestRemark) && item.LatestRemark != "-")
+                                        {
+                                            <div style="font-size: 12px; color: #64748B; margin-top: 6px; font-style: italic; background: #F8FAFC; padding: 6px 8px; border-radius: 6px; border: 1px solid #F1F5F9;">
+                                                "@item.LatestRemark"
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            }
+                            else
+                            {
+                                <div style="text-align: center; padding: 40px 10px; color: #94A3B8; font-size: 13px;">
+                                    No work sessions logged today yet.
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Right Column: Next Tasks Queue -->
+                    <div class="ds-column-panel">
+                        <div class="ds-column-header">
+                            <span>Next Tasks Queue</span>
+                            <span style="font-size: 12px; color: #64748B; font-weight: 600;">@nextTickets.Count() pending</span>
+                        </div>
+                        <div style="flex: 1; overflow-y: auto; max-height: 380px; padding-right: 2px;">
+                            @if (nextTickets.Any())
+                            {
+                                foreach (var ticket in nextTickets)
+                                {
+                                    var prio = !string.IsNullOrEmpty(ticket.Priority) ? ticket.Priority : "Low";
+                                    var prioBg = prio == "High" ? "#FEE2E2" : (prio == "Medium" ? "#FEF3C7" : "#F1F5F9");
+                                    var prioColor = prio == "High" ? "#991B1B" : (prio == "Medium" ? "#92400E" : "#475569");
+                                    var category = !string.IsNullOrEmpty(ticket.Category) ? ticket.Category : "General";
+
+                                    <div class="ds-list-item">
+                                        <div class="ds-item-row-top">
+                                            <a href="@Url.Action("Index", "Ticket", new { id = ticket.TicketId })" class="ds-item-link">#@ticket.TicketId - @ticket.Title</a>
+                                            <span class="ds-prio-pill" style="background: @prioBg; color: @prioColor;">@prio</span>
+                                        </div>
+                                        <div class="ds-item-meta">
+                                            <span>Category: <strong>@category</strong></span>
+                                            <a href="@Url.Action("Index", "Ticket", new { id = ticket.TicketId })" style="color: #3B7DFD; font-weight: 600; text-decoration: none;">View Ticket &rarr;</a>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                            else
+                            {
+                                <div style="text-align: center; padding: 40px 10px; color: #94A3B8; font-size: 13px;">
+                                    No pending assigned tasks in queue.
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+</div>

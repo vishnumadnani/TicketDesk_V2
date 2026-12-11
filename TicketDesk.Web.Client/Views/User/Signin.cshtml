@@ -1,0 +1,423 @@
+@using TicketDesk.Localization.Views.User
+@model TicketDesk.Web.Client.Models.UserSignInViewModel
+@{
+    Layout = "~/Views/Shared/_LoginLayout.cshtml";
+}
+
+@section title {
+    @SignIn.Title
+}
+@section Scripts {
+    <script>
+        function togglePasswordVisibility(fieldId, btn) {
+            var passInput = document.getElementById(fieldId || 'passwordField');
+            if (!passInput) return;
+            var openIcon = btn.querySelector('.eye-icon-open');
+            var closedIcon = btn.querySelector('.eye-icon-closed');
+            if (passInput.type === 'password') {
+                passInput.type = 'text';
+                if (openIcon) openIcon.style.display = 'none';
+                if (closedIcon) closedIcon.style.display = 'block';
+            } else {
+                passInput.type = 'password';
+                if (openIcon) openIcon.style.display = 'block';
+                if (closedIcon) closedIcon.style.display = 'none';
+            }
+        }
+    </script>
+}
+
+
+<style>
+    footer.footer {
+        display: none !important;
+    }
+    
+    .auth-split-wrapper {
+        display: flex;
+        min-height: 100vh;
+        width: 100vw;
+    }
+
+    .auth-form-column {
+        flex: 0 0 50%;
+        max-width: 50%;
+        background: #ffffff;
+        padding: 15px;
+        position: relative;
+        z-index: 1;
+    }
+    .auth-left-column {
+        max-width: 420px;
+        width: 100%;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        height: 100%;
+    }
+
+    .brand-logo-area {
+        margin-bottom: 80px;
+        max-width: 145px;
+        width: 100%;
+    }
+
+    .brand-logo-area img {
+        height: 100%;
+        width: 100%;
+        object-fit: scale-down;
+    }
+
+    .brand-logo-text {
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: 2px;
+        color: #1e2548;
+        display: inline-flex;
+        align-items: center;
+        font-family: 'Rubik', serif, sans-serif;
+    }
+
+    .brand-logo-text .diamond-icon {
+        font-size: 16px;
+        margin: 0 2px;
+        color: #3b82f6;
+    }
+
+
+    .auth-title {
+        font-size: 36px;
+        font-weight: 500;
+        color: var(--black);
+        margin: 0 0 12px 0;
+    }
+
+    .auth-subtitle {
+        font-size: 16px;
+        color: #64748b;
+        margin: 0 0 30px 0;
+        font-weight: 400;
+        text-align: left;
+    }
+
+    .form-group-block {
+        margin-bottom: 16px;
+        text-align: left;
+    }
+    .input-control-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+    }
+
+    .form-control:focus {
+        border-color: #4a43ec !important;
+        box-shadow: 0 0 0 3px rgba(74, 67, 236, 0.12) !important;
+    }
+
+    .input-pass-with-btn {
+        padding-right: 42px !important;
+    }
+
+    .eye-icon-button {
+        position: absolute;
+        right: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        background: none;
+        border: none;
+        color: #94a3b8;
+        cursor: pointer;
+        padding: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: color 0.15s;
+    }
+
+    .eye-icon-button:hover {
+        color: #475569;
+    }
+
+    .auth-options-flex {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 14px;
+        margin-bottom: 22px;
+        font-size: 13.5px;
+    }
+    .auth-form-inner .btn{
+        width:100%;
+    }
+    .remember-me-container {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        color: #475569;
+        font-weight: 400;
+        margin: 0;
+        user-select: none;
+    }
+
+    .remember-me-container input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border: 1.5px solid var(--border-color);
+        accent-color: #4a43ec;
+        cursor: pointer;
+        margin: 0;
+    }
+    .remember-me-container span {
+        color: var(--black);
+    }
+
+    .forgot-link-btn {
+        color: var(--btn-color);
+        font-weight: 600;
+        text-decoration: none;
+        font-size: 14px;
+        transition: all ease-in-out .5s;
+    }
+    .forgot-link-btn:focus,
+    .forgot-link-btn:hover {
+        text-decoration: none;
+    }
+
+    .auth-bottom-signup {
+        text-align: center;
+        margin-top: 22px;
+        font-size: 14px;
+        color: #475569;
+    }
+
+    .auth-bottom-signup a {
+        color: var(--theme-color);
+        font-weight: 700;
+        text-decoration: none;
+        margin-left: 3px;
+    }
+
+    .auth-bottom-signup a:hover {
+        text-decoration: underline;
+    }
+
+    .auth-bottom-copyright {
+        font-size: 14px;
+        color: #475569;
+        position: absolute;
+        bottom: 20px;
+        left:30px;
+    }
+
+    .error-feedback-text {
+        color: #ef4444;
+        font-size: 12px;
+        margin-top: 4px;
+        display: block;
+        text-align: left;
+    }
+
+    .error-summary-box {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 13px;
+        color: #dc2626;
+        margin-bottom: 16px;
+        text-align: left;
+    }
+
+    .demo-mode-alert {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 12.5px;
+        color: #1e40af;
+        margin-bottom: 16px;
+        text-align: left;
+    }
+    .demo-mode-alert ul {
+        margin: 4px 0 0 16px;
+        padding: 0;
+    }
+    .auth-preview-column {
+        flex: 1 1 50%;
+        background-color: #f1f4f9;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 0 40px 40px;
+        position: relative;
+        z-index:1;
+        overflow: hidden;
+    }
+    .auth-preview-image {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        max-width: 780px;
+        margin: 0 0 0 auto;
+    }
+    .auth-preview-column .bg-layer {
+        position: absolute;
+        left: 0;
+        bottom: -70px;
+        width: auto;
+        height: auto;
+        object-fit: contain;
+        z-index: -1;
+    }
+    .auth-preview-column .bg-layer-top {
+        position: absolute;
+        right: 0;
+        top: 0;
+        object-fit: contain;
+        z-index:-1;
+    }
+    .auth-preview-image img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+    /* Responsive */
+    @@media (max-width: 1024px) {
+        .auth-preview-column {
+            display: none;
+        }
+        .auth-form-column {
+            flex: 1 1 100%;
+            max-width: 100%;
+        }
+        .auth-bottom-copyright {
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100%;
+            text-align: center;
+        }
+    }
+    @@media (max-width:575px){
+        .brand-logo-area {
+            margin-bottom: 40px;
+            max-width: 125px;
+        }
+        
+
+    }
+</style>
+
+<div class="auth-split-wrapper">
+    <!-- Left Column: Login Form -->
+    <div class="auth-form-column">
+        <div class="auth-left-column">
+            <!-- Top Logo -->
+            <div class="brand-logo-area">
+                <img src="~/Content/Images/kira-logo.png" alt="KIRA" onerror="this.style.display='none'; document.getElementById('altBrandLogo').style.display='inline-flex';" />
+                <div id="altBrandLogo" class="brand-logo-text" style="display: none;">
+                    KIR<i class="fa-solid fa-gem diamond-icon"></i>A
+                </div>
+            </div>
+
+            <!-- Center Form -->
+            <div class="auth-form-inner">
+                <h1 class="auth-title">Log in</h1>
+                <p class="auth-subtitle">Welcome back! Please enter your details.</p>
+
+                @using (Html.BeginForm("SignIn", "User", new { ReturnUrl = ViewBag.ReturnUrl }, FormMethod.Post, new { role = "form" }))
+                {
+                    @Html.AntiForgeryToken()
+
+                    if (ViewBag.IsDemoMode ?? false)
+                    {
+                        <div class="demo-mode-alert">
+                            <strong>Demo Mode credentials:</strong>
+                            <ul>
+                                <li>Admin: admin@example.com (123456)</li>
+                                <li>Staff: staff@example.com (123456)</li>
+                                <li>User: user@example.com (123456)</li>
+                            </ul>
+                        </div>
+                    }
+
+                    if (!Html.ViewData.ModelState.IsValid)
+                    {
+                        <div class="error-summary-box">
+                            @Html.ValidationSummary(true, "")
+                        </div>
+                    }
+
+                    <!-- Username / Email -->
+                    <div class="form-group-block">
+                        <label class="form-label-title">Username / Email</label>
+                        <div class="input-control-wrap">
+                            @Html.TextBoxFor(m => m.UserNameOrEmail, new { @class = "form-control", placeholder = "Enter your username", autocomplete = "username" })
+                        </div>
+                        <span class="error-feedback-text">@Html.ValidationMessageFor(m => m.UserNameOrEmail, "")</span>
+                    </div>
+
+                    <!-- Password -->
+                    <div class="form-group-block">
+                        <label class="form-label-title">Password</label>
+                        <div class="input-control-wrap">
+                            @Html.PasswordFor(m => m.Password, new { @class = "form-control input-pass-with-btn", placeholder = "Enter your password", id = "passwordField", autocomplete = "current-password" })
+                            <button type="button" class="eye-icon-button" onclick="togglePasswordVisibility('passwordField', this)" aria-label="Toggle password visibility">
+                                <svg class="eye-icon-open" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                                    <path d="M12.9833 9.99993C12.9833 11.6499 11.6499 12.9833 9.99993 12.9833C8.34993 12.9833 7.0166 11.6499 7.0166 9.99993C7.0166 8.34993 8.34993 7.0166 9.99993 7.0166C11.6499 7.0166 12.9833 8.34993 12.9833 9.99993Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                    <path d="M9.99987 16.8914C12.9415 16.8914 15.6832 15.1581 17.5915 12.1581C18.3415 10.9831 18.3415 9.00806 17.5915 7.83306C15.6832 4.83306 12.9415 3.09973 9.99987 3.09973C7.0582 3.09973 4.31654 4.83306 2.4082 7.83306C1.6582 9.00806 1.6582 10.9831 2.4082 12.1581C4.31654 15.1581 7.0582 16.8914 9.99987 16.8914Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                                <svg class="eye-icon-closed" style="display:none;" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                                    <path d="M8.23 8.23a2.5 2.5 0 0 0 3.54 3.54" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                    <path d="M8.94 4.23A8.7 8.7 0 0 1 10 4.17c2.45 0 4.73 1.44 6.33 3.94.62.98.62 2.62 0 3.6a11.02 11.02 0 0 1-1.39 1.77" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                    <path d="M5.51 5.51A11.3 11.3 0 0 0 3.67 8.11c-.62.98-.62 2.62 0 3.6 1.6 2.5 3.88 3.94 6.33 3.94 1.22 0 2.37-.36 3.39-1.02" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                    <line x1="2" y1="2" x2="18" y2="18" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+                                </svg>
+                            </button>
+                        </div>
+                        <span class="error-feedback-text">@Html.ValidationMessageFor(m => m.Password, "")</span>
+                    </div>
+
+                    <!-- Options: Remember me & Forgot Password -->
+                    <div class="auth-options-flex">
+                        <label class="remember-me-container">
+                            @Html.CheckBoxFor(m => m.RememberMe)
+                            <span>Remember me</span>
+                        </label>
+                    </div>
+
+                    <!-- Sign In Button -->
+                    <button type="submit" class="btn" tabindex="10">
+                        Sign In
+                    </button>
+                }
+
+                <!-- Sign Up Prompt -->
+                <div class="auth-bottom-signup">
+                    Don't you have an account? <a href="@Url.Action("Register", "User")">Sign Up </a>
+                </div>
+            </div>
+
+        </div>
+        <!-- Bottom Copyright -->
+        <div class="auth-bottom-copyright">
+            &copy; 2026 Kira Diam Tech Pvt. Ltd.
+        </div>
+    </div>
+
+    <!-- Right Column: Dashboard Mockup Preview (Red Box Section) -->
+    <div class="auth-preview-column">
+        <img src="~/Content/Images/bg-layer.png" / loading="lazy" class="bg-layer">
+        <img src="~/Content/Images/bg-layer.png" / loading="lazy" class="bg-layer-top">
+
+        <div class="auth-preview-image">
+            <img src="~/Content/Images/login-image.png" / loading="lazy">
+        </div>
+
+
+    </div>
+</div>

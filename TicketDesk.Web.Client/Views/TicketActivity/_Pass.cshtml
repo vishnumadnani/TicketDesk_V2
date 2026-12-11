@@ -1,0 +1,111 @@
+@*
+    TicketDesk - Attribution notice
+    Contributor(s):
+
+         Stephen Redd (https://github.com/stephenredd)
+
+    This file is distributed under the terms of the Microsoft Public
+    License (Ms-PL). See http://opensource.org/licenses/MS-PL
+    for the complete terms of use.
+
+    For any distribution that contains code from this file, this notice of
+    attribution must remain intact, and a copy of the license must be
+    provided to the recipient.
+*@
+
+@using TicketDesk.Domain.Model
+@model  Ticket
+
+@Html.HiddenFor(model => model.Priority)
+
+<div id="qaPassErrorAlert" class="alert alert-danger" style="display: none; border-radius: 8px; margin-bottom: 14px; padding: 10px 14px; font-size: 13.5px; font-weight: 500; color: #b91c1c; background-color: #fef2f2; border: 1px solid #fca5a5;">
+    First mark ticket resolved then only you can pass to QA.
+</div>
+
+<div class="activity-form-group">
+    <label class="activity-form-label" for="activityAssignedTo">Assigned To</label>
+    @Html.DropDownListFor(model => model.AssignedTo, Model.GetAssignedToList(false, true, false), new { @class = "form-select-select2", tabindex = 1, id = "activityAssignedTo", data_placeholder = "Select user" })
+    @Html.ValidationMessageFor(model => model.AssignedTo, "", new { @class = "text-danger" })
+</div>
+
+@{
+    bool isUserAdmin = User.IsInRole("TdAdministrators") || User.IsInRole("Administrator") || User.IsInRole("Admin") || string.Equals(User.Identity.Name, "admin", StringComparison.OrdinalIgnoreCase);
+    bool isDueDateDisabled = !isUserAdmin && Model.DueDate.HasValue;
+}
+
+<div class="activity-form-group">
+    <label class="activity-form-label" for="activityDueDate">Approx. Date</label>
+    <div class="activity-date-input-wrap">
+        @if (isDueDateDisabled)
+        {
+            @Html.TextBoxFor(model => model.DueDateAsString, new { @class = "activity-date-control", tabindex = 2, id = "activityDueDate", autocomplete = "off", placeholder = "Select date", disabled = "disabled", style = "background-color: #f1f5f9; cursor: not-allowed;" })
+            @Html.HiddenFor(model => model.DueDateAsString)
+            @Html.HiddenFor(model => model.DueDate)
+        }
+        else
+        {
+            @Html.TextBoxFor(model => model.DueDateAsString, new { @class = "activity-date-control", tabindex = 2, id = "activityDueDate", autocomplete = "off", placeholder = "Select date" })
+            if (Model.DueDate.HasValue)
+            {
+                @Html.HiddenFor(model => model.DueDate)
+            }
+        }
+        <span class="activity-date-icon" @(isDueDateDisabled ? "style=\"cursor: not-allowed; opacity: 0.5;\"" : "")>
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M13.3332 1.66663V4.99996M6.6665 1.66663V4.99996" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M2.9165 7.57503H17.0832M17.5 7.08337V14.1667C17.5 16.6667 16.25 18.3334 13.3333 18.3334H6.66667C3.75 18.3334 2.5 16.6667 2.5 14.1667V7.08337C2.5 4.58337 3.75 2.91671 6.66667 2.91671H13.3333C16.25 2.91671 17.5 4.58337 17.5 7.08337Z" stroke="#94A3B8" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M13.0789 11.4167H13.0864M13.0789 13.9167H13.0864M9.99616 11.4167H10.0036M9.99616 13.9167H10.0036M6.91283 11.4167H6.92031M6.91283 13.9167H6.92031" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </span>
+    </div>
+    @Html.ValidationMessageFor(model => model.DueDateAsString, "", new { @class = "text-danger" })
+</div>
+
+<script>
+    (function () {
+        var isTicketResolved = @(Model.TicketStatus == TicketStatus.Resolved ? "true" : "false");
+
+        function checkQaPass() {
+            var $sel = $('#activityAssignedTo');
+            if ($sel.length === 0) return true;
+
+            var selectedText = $sel.find('option:selected').text() || '';
+            if (!selectedText && window.jQuery && $.fn.select2) {
+                selectedText = $('#s2id_activityAssignedTo .select2-chosen').text() || '';
+            }
+
+            var isQa = /-\s*QA\b/i.test(selectedText) || /\bQA\b/i.test(selectedText);
+
+            if (isQa && !isTicketResolved) {
+                $('#qaPassErrorAlert').show();
+                return false;
+            } else {
+                $('#qaPassErrorAlert').hide();
+                return true;
+            }
+        }
+
+        $(document).off('change.qaPassCheck select2-selected.qaPassCheck select2:select.qaPassCheck', '#activityAssignedTo')
+                   .on('change.qaPassCheck select2-selected.qaPassCheck select2:select.qaPassCheck', '#activityAssignedTo', function () {
+            checkQaPass();
+        });
+
+        var intervalCount = 0;
+        var checkInterval = setInterval(function () {
+            checkQaPass();
+            intervalCount++;
+            if (intervalCount > 10) clearInterval(checkInterval);
+        }, 150);
+
+        $(document).off('click.passQaSubmit').on('click.passQaSubmit', '#btnSubmitActivityForm, button[type="submit"], .activity-btn-submit', function (e) {
+            if ($('#activityAssignedTo').length > 0) {
+                if (!checkQaPass()) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return false;
+                }
+            }
+        });
+    })();
+</script>
+

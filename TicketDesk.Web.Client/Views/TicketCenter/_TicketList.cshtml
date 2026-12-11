@@ -1,0 +1,4290 @@
+@*
+  TicketDesk - Attribution notice
+  Contributor(s):
+
+       Stephen Redd (https://github.com/stephenredd)
+
+  This file is distributed under the terms of the Microsoft Public
+  License (Ms-PL). See http://opensource.org/licenses/MS-PL
+  for the complete terms of use.
+
+  For any distribution that contains code from this file, this notice of
+  attribution must remain intact, and a copy of the license must be
+  provided to the recipient.
+*@
+@using Microsoft.AspNet.Identity
+@using TicketDesk.Web.Identity
+@using TicketDesk.Web.Client.Models
+@using TicketDesk.Localization.Views.TicketCenter
+@using TicketDesk.IO
+
+@using PagedList.Mvc
+@using TicketDesk.Domain.Model
+@model TicketDesk.Web.Client.Models.TicketCenterListViewModel
+@{
+  var tickets = Model.Tickets;
+  var runningTicketIds = ViewBag.UserRunningTicketIds as List<int> ?? new List<int>();
+  var taskStatuses = ViewBag.UserTaskStatuses as Dictionary<int, string> ?? new Dictionary<int, string>();
+  var ajaxSortOptions = new AjaxOptions { UpdateTargetId = "ticketList", OnBegin = "ticketCenter.sorts.beginChangeSort", OnSuccess = "ticketCenter.completeChangeList", OnFailure = "ticketCenter.completeChangeList" };
+  var ajaxPagerOptions = new AjaxOptions() { HttpMethod = "GET", UpdateTargetId = "ticketList", OnBegin = "ticketCenter.paging.beginChangePage", OnSuccess = "ticketCenter.completeChangeList", OnFailure = "ticketCenter.completeChangeList" };
+
+  var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+  var currentUserId = Context.User.Identity.GetUserId();
+  // TODO : Added By Vishnu (01-10-2026)
+  bool isUserAdmin = Context.User.IsUserAdmin();
+  bool canSeeApproxDate = Context.User.CanSeeApproxDate();
+  var currentListName = (Model.CurrentListSetting != null ? Model.CurrentListSetting.ListName : "") ?? "";
+  if (string.IsNullOrEmpty(ViewBag.FromList as string))
+  {
+      ViewBag.FromList = !string.IsNullOrEmpty(currentListName) ? currentListName : "opentickets";
+  }
+  bool isRestrictedTab = string.Equals(currentListName, "unassigned", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(currentListName, "assignedtome", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(currentListName, "mytickets", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(currentListName, "opentickets", StringComparison.OrdinalIgnoreCase);
+  bool showApproxCompDate = !isRestrictedTab || canSeeApproxDate;
+
+  bool canUserHoldTickets = tdAccountManager != null && !string.IsNullOrEmpty(currentUserId)
+      ? tdAccountManager.HasPermission(currentUserId, "TicketActivity", "Hold", true)
+      : false;
+  bool canUserLiveTickets = tdAccountManager != null && !string.IsNullOrEmpty(currentUserId)
+      ? tdAccountManager.HasPermission(currentUserId, "TicketActivity", "Live", true)
+      : false;
+  bool isLiveTab = Model.CurrentListSetting != null && string.Equals(Model.CurrentListSetting.ListName, "livetickets", StringComparison.OrdinalIgnoreCase);
+
+  List<string> topProjectsList = new List<string>();
+  Dictionary<string, string> projectColorByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+  Dictionary<int, string> projectColorById = new Dictionary<int, string>();
+  Dictionary<int, List<string>> ticketSubscribersMap = new Dictionary<int, List<string>>();
+  using (var context = new TicketDesk.Domain.TdDomainContext())
+  {
+    var allProjects = context.Projects.AsNoTracking().OrderBy(p => p.DisplayOrder).ToList();
+    topProjectsList = allProjects.Select(p => p.ProjectName).ToList();
+    foreach (var p in allProjects)
+    {
+      var pNameTrimmed = (p.ProjectName ?? "").Trim();
+      var pColTrimmed = (p.ProjectColor ?? "").Trim();
+      if (!string.IsNullOrEmpty(pNameTrimmed))
+      {
+        projectColorByName[pNameTrimmed] = pColTrimmed;
+      }
+      projectColorById[p.ProjectId] = pColTrimmed;
+    }
+
+    var ticketIds = tickets.Select(t => t.TicketId).ToList();
+    if (ticketIds.Any())
+    {
+      var subsList = context.TicketSubscribers.AsNoTracking()
+                      .Where(s => ticketIds.Contains(s.TicketId))
+                      .Select(s => new { s.TicketId, s.SubscriberId })
+                      .ToList();
+      foreach (var s in subsList)
+      {
+        if (!ticketSubscribersMap.ContainsKey(s.TicketId))
+        {
+          ticketSubscribersMap[s.TicketId] = new List<string>();
+        }
+        if (!string.IsNullOrWhiteSpace(s.SubscriberId))
+        {
+          ticketSubscribersMap[s.TicketId].Add(s.SubscriberId.Trim().ToLower());
+        }
+      }
+    }
+  }
+}
+@functions {
+  public static string FormatSmartDateStr(string input, bool showTime = true)
+  {
+    if (string.IsNullOrWhiteSpace(input) || input.Trim() == "-") return "-";
+
+    string cleaned = input.Trim();
+    bool hasTimeInInput = cleaned.Contains(":") || cleaned.IndexOf("AM", StringComparison.OrdinalIgnoreCase) >= 0 || cleaned.IndexOf("PM", StringComparison.OrdinalIgnoreCase) >= 0;
+
+    cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @":([AP]M)", " $1", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    DateTime dt;
+    string[] formats = new[] {
+            "dd/MM/yyyy hh:mm tt",
+            "dd/MM/yyyy h:m tt",
+            "dd/MM/yyyy hh:mm:ss tt",
+            "dd/MM/yyyy hh:mm:tt",
+            "dd/MM/yyyy",
+            "d/M/yyyy",
+            "dd/MM/yyyy HH:mm:ss",
+            "dd/MM/yyyy HH:mm",
+            "yyyy-MM-dd",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-ddTHH:mm:ss",
+            "MM/dd/yyyy hh:mm:ss tt",
+            "MM/dd/yyyy hh:mm tt",
+            "MM/dd/yyyy"
+        };
+
+    if (DateTime.TryParseExact(cleaned, formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out dt) ||
+        DateTime.TryParseExact(input.Trim(), formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out dt) ||
+        DateTime.TryParse(cleaned, out dt) ||
+        DateTime.TryParse(input, out dt))
+    {
+      if (showTime && hasTimeInInput && dt.TimeOfDay != TimeSpan.Zero)
+      {
+        return dt.ToString("MMM dd, yyyy (hh:mm tt)");
+      }
+      return dt.ToString("MMM dd, yyyy");
+    }
+    return input;
+  }
+
+  public static string GetInitials(string name)
+  {
+    if (string.IsNullOrWhiteSpace(name) || name == "-") return "?";
+    var clean = name.Replace("_", " ").Trim();
+    if (string.IsNullOrWhiteSpace(clean)) return "?";
+    foreach (char c in clean)
+    {
+      if (char.IsLetterOrDigit(c))
+      {
+        return c.ToString().ToUpper();
+      }
+    }
+    return clean.Substring(0, 1).ToUpper();
+  }
+}
+
+<style>
+  /* Ensure Custom Columns dropdown overlays outside parent container without creating scrollbars */
+  .ticket-tabs-card, #ticketTabsCard {
+    overflow: visible !important;
+    position: relative !important;
+  }
+
+  .ticket-status-tabs-row {
+    overflow: visible !important;
+  }
+
+  .custom-columns-dropdown-wrapper {
+    position: relative !important;
+  }
+
+    .custom-columns-dropdown-wrapper.open .custom-columns-menu {
+      display: block !important;
+      position: absolute !important;
+      top: 100% !important;
+      right: 0 !important;
+      left: auto !important;
+      z-index: 9999 !important;
+    }
+  /* Top Subheader */
+  .ticket-center-top-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 16px;
+    padding: 6px 0 0 0;
+  }
+
+  .page-main-title {
+    font-size: 24px;
+    font-weight: 600;
+    color: #0f172a;
+    margin: 0 0 5px 0;
+  }
+
+  .page-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: #64748b;
+  }
+
+    .page-breadcrumb a {
+      color: #475467;
+      text-decoration: none;
+    }
+
+      .page-breadcrumb a:hover {
+        color: #3B7DFD;
+      }
+
+    .page-breadcrumb .bc-sep {
+      color: #94A3B8;
+    }
+
+    .page-breadcrumb .bc-current {
+      background: rgba(59, 125, 253, 0.06);
+      color: var(--theme-color);
+      font-size: 14px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border-radius: 6px;
+    }
+
+  .top-header-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .ticket-search-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 0 14px;
+    height: 38px;
+    width: 235px;
+    box-sizing: border-box;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+    .ticket-search-box:focus-within {
+      border-color: #cbd5e1;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+    }
+
+    .ticket-search-box input,
+    .ticket-search-box input[type="text"],
+    #topTicketSearchInput {
+      border: none !important;
+      border-width: 0 !important;
+      outline: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      -webkit-box-shadow: none !important;
+      border-radius: 0 !important;
+      font-size: 13px !important;
+      color: #0f172a !important;
+      width: 100% !important;
+      height: 100% !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      line-height: normal !important;
+    }
+
+      .ticket-search-box input:focus,
+      .ticket-search-box input[type="text"]:focus,
+      #topTicketSearchInput:focus {
+        border: none !important;
+        outline: none !important;
+        box-shadow: none !important;
+        -webkit-box-shadow: none !important;
+      }
+
+      .ticket-search-box input::placeholder,
+      #topTicketSearchInput::placeholder {
+        color: #94a3b8;
+        font-size: 13px;
+      }
+
+  .top-project-dropdown-wrapper {
+    position: relative;
+    display: inline-block;
+  }
+
+  .top-project-dropdown {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 0 14px;
+    height: 38px;
+    box-sizing: border-box;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+    .top-project-dropdown:hover {
+      border-color: #cbd5e1;
+    }
+
+  .top-proj-label {
+    color: #64748b;
+    font-weight: 400;
+    font-size: 14px;
+  }
+
+  .top-proj-val {
+    color: #0f172a;
+    font-weight: 500;
+    font-size: 14px;
+    margin-right: 2px;
+  }
+
+  .top-project-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    min-width: 210px;
+    max-width: 270px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+    z-index: 1060;
+    padding: 10px;
+  }
+
+  .top-proj-items-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .top-proj-items-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .top-proj-items-scroll::-webkit-scrollbar-thumb {
+    background-color: #94a3b8;
+    border-radius: 6px;
+  }
+
+    .top-proj-items-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: #64748b;
+    }
+
+  .top-project-dropdown-wrapper.open > .top-project-menu {
+    display: block !important;
+    visibility: visible !important;
+  }
+
+  .top-project-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #475569;
+    border-radius: 8px;
+    margin-bottom: 2px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: all 0.12s ease-in-out;
+  }
+
+    .top-project-item:hover,
+    .top-project-item.item-keyboard-focused {
+      background-color: #f8fafc !important;
+      color: #0f172a;
+    }
+
+    .top-project-item:has(input:checked) {
+      background-color: #f1f0ff;
+    }
+
+      .top-project-item:has(input:checked):hover {
+        background-color: #eae7fe;
+      }
+
+    .top-project-item input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border: 1.5px solid #94A3B8;
+      border-radius: 5px;
+      outline: none;
+      cursor: pointer;
+      background-color: #ffffff;
+      display: inline-grid;
+      place-content: center;
+      margin: 0;
+      flex-shrink: 0;
+      transition: all 0.12s ease-in-out;
+    }
+
+      .top-project-item input[type="checkbox"]:hover {
+        border-color: #64748b;
+      }
+
+      .top-project-item input[type="checkbox"]:checked {
+        background-color: #3B7DFD;
+        border-color: #3B7DFD;
+      }
+
+        .top-project-item input[type="checkbox"]:checked::before {
+          content: "";
+          width: 10px;
+          height: 5.5px;
+          border-left: 2.2px solid #ffffff;
+          border-bottom: 2.2px solid #ffffff;
+          border-radius: 1px;
+          transform: rotate(-45deg) translate(0.5px, -1px);
+        }
+
+    .top-project-item label {
+      margin: 0;
+      font-weight: 500;
+      cursor: pointer;
+      font-size: 14px;
+      color: #475569;
+      width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.3;
+      transition: color 0.12s, font-weight 0.12s;
+    }
+
+    .top-project-item:has(input:checked) label {
+      color: #3B7DFD !important;
+      font-weight: 600 !important;
+    }
+
+  .btn-new-ticket {
+    background: #3B7DFD;
+    color: #ffffff !important;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 8px 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none !important;
+    box-shadow: 0 2px 4px rgba(79, 70, 229, 0.25);
+    transition: all 0.2s ease-in-out;
+  }
+
+    .btn-new-ticket:hover {
+      background-color: var(--white);
+      color: var(--theme-color) !important;
+    }
+
+    .btn-new-ticket svg {
+      transition: all 0.2s ease-in-out;
+    }
+
+    .btn-new-ticket:hover svg,
+    .btn-new-ticket:hover svg line {
+      stroke: var(--theme-color) !important;
+    }
+
+  /* Table Card & Scrollbar Isolation */
+  html, body {
+    overflow-x: hidden !important;
+  }
+
+  .ticket-center-wrapper {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  #ticketList .table-card,
+  .table-card {
+    background-color: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+    width: 100%;
+    max-width: 100%;
+    display: flex !important;
+    flex-direction: column !important;
+    height: calc(100vh - 240px) !important;
+    min-height: calc(100vh - 240px) !important;
+  }
+
+    .table-card .table-responsive {
+      width: 100% !important;
+      max-width: 100% !important;
+      flex: 1 1 auto !important;
+      height: 100% !important;
+      max-height: none !important;
+      overflow-x: auto !important;
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+      display: block !important;
+      margin-bottom: 0 !important;
+      border: none !important;
+    }
+
+      .table-card .table-responsive::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+
+      .table-card .table-responsive::-webkit-scrollbar-track {
+        background: #f1f5f9;
+        border-radius: 4px;
+      }
+
+      .table-card .table-responsive::-webkit-scrollbar-thumb {
+        background-color: #cbd5e1;
+        border-radius: 4px;
+      }
+
+        .table-card .table-responsive::-webkit-scrollbar-thumb:hover {
+          background-color: #94a3b8;
+        }
+
+  .kira-ticket-table {
+    margin-bottom: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+    min-width: 100%;
+    border: none !important;
+    table-layout: auto;
+  }
+
+    .kira-ticket-table thead tr {
+      height: 44px !important;
+    }
+
+    .kira-ticket-table thead th {
+      position: sticky !important;
+      top: 0 !important;
+      z-index: 10 !important;
+      background-color: #94A3B8 !important;
+      border-top: none !important;
+      border-left: none !important;
+      border-right: 1px solid rgba(255, 255, 255, 0.25) !important;
+      border-bottom: 1px solid #94A3B8 !important;
+      color: #ffffff !important;
+      font-size: 12px !important;
+      font-weight: 600 !important;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 0 14px !important;
+      height: 44px !important;
+      line-height: 44px !important;
+      vertical-align: middle !important;
+      white-space: nowrap !important;
+      text-align: left;
+      box-sizing: border-box;
+    }
+
+      .kira-ticket-table thead th:last-child {
+        border-right: none !important;
+      }
+
+      .kira-ticket-table thead th.text-center,
+      .kira-ticket-table tbody td.text-center {
+        text-align: center !important;
+      }
+
+      .kira-ticket-table thead th > span {
+        display: inline-flex !important;
+        align-items: center !important;
+        vertical-align: middle !important;
+        line-height: normal !important;
+      }
+
+      .kira-ticket-table thead th.text-center > span {
+        justify-content: center !important;
+        margin: 0 auto !important;
+      }
+
+      .kira-ticket-table thead th a {
+        color: #ffffff !important;
+        text-decoration: none !important;
+        font-size: 12px !important;
+        font-weight: 600 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        white-space: nowrap !important;
+        vertical-align: middle !important;
+        line-height: normal !important;
+      }
+
+      .kira-ticket-table thead th.text-center a {
+        justify-content: center !important;
+        margin: 0 auto !important;
+      }
+
+      .kira-ticket-table thead th img {
+        display: inline-block !important;
+        vertical-align: middle !important;
+        margin-left: 4px !important;
+        margin-top: 0 !important;
+        max-width: 12px !important;
+        max-height: 12px !important;
+        filter: brightness(0) invert(1);
+      }
+
+      .kira-ticket-table thead th sup {
+        display: inline-block !important;
+        vertical-align: middle !important;
+        font-size: 9px !important;
+        margin-left: 2px !important;
+        line-height: 1 !important;
+      }
+
+      .kira-ticket-table thead th a i,
+      .kira-ticket-table thead th a span {
+        display: inline-block !important;
+        vertical-align: middle !important;
+        line-height: 1 !important;
+      }
+
+      .kira-ticket-table thead th a:hover {
+        color: #f1f5f9 !important;
+      }
+
+    .kira-ticket-table tbody td {
+      border-top: none !important;
+      border-left: none !important;
+      border-right: 1px solid var(--border-color) !important;
+      border-bottom: 1px solid var(--border-color) !important;
+      padding: 10px 14px !important;
+      vertical-align: middle !important;
+      font-size: 14px !important;
+      color: #475569;
+      background-color: #ffffff;
+      box-sizing: border-box;
+    }
+
+    .kira-ticket-table tbody tr:nth-child(even) td {
+      background-color: #F1F5F9 !important;
+    }
+
+    .kira-ticket-table tbody tr:nth-child(odd) td {
+      background-color: #ffffff !important;
+    }
+
+    .kira-ticket-table tbody td:last-child {
+      border-right: none !important;
+    }
+
+    /* Fixed-width columns for uniform alignment */
+    .kira-ticket-table th.td-col-ticketId,
+    .kira-ticket-table td.td-col-ticketId {
+      width: 75px;
+      min-width: 75px;
+      white-space: nowrap;
+    }
+
+    .kira-ticket-table th.td-col-status,
+    .kira-ticket-table td.td-col-status {
+      width: 110px;
+      min-width: 110px;
+      text-align: center !important;
+    }
+
+    .kira-ticket-table th.td-col-rework,
+    .kira-ticket-table td.td-col-rework {
+      width: 80px;
+      min-width: 80px;
+      text-align: center !important;
+    }
+
+    .kira-ticket-table th.td-col-remaningDays,
+    .kira-ticket-table td.td-col-remaningDays {
+      width: 85px;
+      min-width: 85px;
+      text-align: center !important;
+    }
+
+    .kira-ticket-table th.td-col-targetDate,
+    .kira-ticket-table td.td-col-targetDate,
+    .kira-ticket-table th.td-col-dueDate,
+    .kira-ticket-table td.td-col-dueDate,
+    .kira-ticket-table th.td-col-receivedDate,
+    .kira-ticket-table td.td-col-receivedDate,
+    .kira-ticket-table th.td-col-approvedTime,
+    .kira-ticket-table td.td-col-approvedTime {
+      white-space: nowrap !important;
+      text-align: center !important;
+    }
+
+    .kira-ticket-table th.td-col-action,
+    .kira-ticket-table td.td-col-action {
+      width: 60px;
+      min-width: 60px;
+      text-align: center !important;
+      white-space: nowrap !important;
+    }
+
+    .kira-ticket-table th.td-col-title,
+    .kira-ticket-table td.td-col-title {
+      min-width: 200px;
+    }
+
+    .kira-ticket-table tbody tr {
+      cursor: pointer;
+    }
+
+  .ticket-id-link {
+    color: #3B7DFD !important;
+    font-weight: 500;
+    text-decoration: none !important;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+    .ticket-id-link:hover {
+      text-decoration: underline !important;
+    }
+
+  .ticket-row-title {
+    color: #0F172A;
+    font-weight: 500;
+    font-size: 14px;
+    max-width: 260px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Status Pills */
+  .status-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 4px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+    margin: 0 auto;
+  }
+
+  .status-active {
+    background-color: #D1FAE5 !important;
+    color: #059669 !important;
+  }
+
+  .status-moreinfo {
+    background-color: #D5E4FF !important;
+    color: #134FBC !important;
+  }
+
+  .status-resolved {
+    background-color: #FEF3C7 !important;
+    color: #D97706 !important;
+  }
+
+  .status-closed {
+    background-color: #FEE2E2 !important;
+    color: #DC2626 !important;
+  }
+
+  .status-live {
+    background-color: #EDE9FE !important;
+    color: #6D28D9 !important;
+  }
+
+  .status-hold {
+    background-color: #E2E8F0 !important;
+    color: #475569 !important;
+  }
+
+  .status-cancelled {
+    background-color: #FEE2E2 !important;
+    color: #DC2626 !important;
+  }
+
+  .status-open {
+    background-color: #F1F5F9 !important;
+    color: #475569 !important;
+  }
+
+  .status-inprogress {
+    background-color: #DCFCE7 !important;
+    color: #15803D !important;
+  }
+
+  .status-running {
+    background-color: #E0F2FE !important;
+    color: #0284C7 !important;
+    border: 1px solid #7DD3FC !important;
+  }
+
+    .status-running i {
+      animation: spin 1.5s linear infinite;
+      margin-right: 4px;
+    }
+
+  .tr-running-task td,
+  tr.tr-running-task td,
+  .kira-ticket-table tbody tr.tr-running-task td {
+    background-color: #BAFFEA !important;
+  }
+
+  .kanban-ticket-card.running-task {
+    background-color: #BAFFEA !important;
+    border-color: #6EE7B7 !important;
+  }
+
+  .status-stopped {
+    background-color: #F3F4F6 !important;
+    color: #6B7280 !important;
+    border: 1px solid #E5E7EB !important;
+  }
+
+  .status-completed {
+    background-color: #FEE2E2 !important;
+    color: #DC2626 !important;
+  }
+
+  /* Priority Bullets */
+  .priority-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #475569;
+    white-space: nowrap;
+  }
+
+  .priority-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .dot-urgent {
+    background-color: #ef4444;
+  }
+
+  .dot-high {
+    background-color: #f59e0b;
+  }
+
+  .dot-medium {
+    background-color: #3b82f6;
+  }
+
+  .dot-low {
+    background-color: #94a3b8;
+  }
+
+  /* Project Cell */
+  .ticket-project-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .ticket-project-folder-icon {
+    flex-shrink: 0;
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .ticket-project-name {
+    font-size: 14px;
+    color: #475569;
+    font-weight: 400;
+  }
+
+  /* Avatar Initial */
+  .user-avatar-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+
+  .user-avatar-initial {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    background-color: rgba(148, 163, 184, 0.15);
+    color: var(--theme-color);
+  }
+
+  .user-avatar-name {
+    font-size: 14px;
+    color: #475569;
+  }
+
+  /* Attachment & live info */
+  .attachment-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #475569;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  /* TODO : Added By Vishnu (01-10-2026) */
+  /* Admin Action Delete Button */
+  .btn-ticket-delete {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid #fee2e2;
+    background-color: #fff;
+    color: #ef4444;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease-in-out;
+    cursor: pointer;
+  }
+
+    .btn-ticket-delete:hover {
+      background-color: #ef4444;
+      border-color: #ef4444;
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(239, 68, 68, 0.35);
+      transform: translateY(-1px);
+    }
+
+    .btn-ticket-delete:active {
+      transform: translateY(0);
+    }
+
+  /* Footer */
+  .table-card-footer {
+    flex-shrink: 0 !important;
+    margin-top: auto !important;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    background-color: #ffffff;
+    border-top: 1px solid var(--border-color);
+    font-size: 14px;
+    color: #64748b;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .footer-right-pagination {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .rows-per-page-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: #64748b;
+    font-weight: 500;
+  }
+
+  .rows-select-container {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+    .rows-select-container select,
+    .rows-select-container .number-select {
+      appearance: none !important;
+      -webkit-appearance: none !important;
+      -moz-appearance: none !important;
+      background-color: #ffffff !important;
+      border: 1px solid var(--border-color) !important;
+      border-radius: 8px !important;
+      padding: 0 28px 0 12px !important;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+      color: #0f172a !important;
+      height: 36px !important;
+      min-width: 68px !important;
+      cursor: pointer !important;
+      outline: none !important;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+      transition: all 0.15s ease-in-out !important;
+      line-height: normal !important;
+      display: inline-flex !important;
+      align-items: center !important;
+    }
+
+      .rows-select-container select:hover,
+      .rows-select-container .number-select:hover {
+        background-color: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+      }
+
+      .rows-select-container select:focus,
+      .rows-select-container .number-select:focus {
+        border-color: #3B7DFD !important;
+        box-shadow: 0 0 0 2px rgba(59, 125, 253, 0.15) !important;
+      }
+
+    .rows-select-container .fa-angle-down {
+      position: absolute;
+      right: 10px;
+      color: #64748b;
+      font-size: 13px;
+      font-weight: 600;
+      pointer-events: none;
+      transition: transform 0.2s ease;
+      display: inline-block;
+    }
+
+    .rows-select-container:focus-within .fa-angle-down,
+    .rows-select-container.open .fa-angle-down {
+      transform: rotate(180deg);
+    }
+
+  .pagination {
+    margin: 0;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px;
+    list-style: none;
+    padding: 0;
+  }
+
+    .pagination > li {
+      display: inline-flex !important;
+      margin: 0;
+      padding: 0;
+      order: 2 !important;
+    }
+
+      .pagination > li.PagedList-skipToPrevious {
+        order: 0 !important;
+      }
+
+      .pagination > li.PagedList-skipToFirst {
+        order: 1 !important;
+      }
+
+      .pagination > li.PagedList-skipToLast {
+        order: 15 !important;
+      }
+
+      .pagination > li.PagedList-skipToNext {
+        order: 20 !important;
+      }
+
+      .pagination > li > a,
+      .pagination > li > span {
+        border-radius: 8px !important;
+        border: 1px solid var(--border-color) !important;
+        color: #334155 !important;
+        background: #ffffff !important;
+        height: 38px !important;
+        min-width: 38px !important;
+        padding: 0 14px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        text-decoration: none !important;
+        line-height: normal !important;
+        box-shadow: none !important;
+        transition: all 0.15s ease-in-out;
+      }
+
+        .pagination > li > a:hover {
+          background-color: #f8fafc !important;
+          border-color: #cbd5e1 !important;
+          color: #0f172a !important;
+        }
+
+    .pagination > .active > a,
+    .pagination > .active > span {
+      background-color: #3B7DFD !important;
+      border-color: #3B7DFD !important;
+      color: #ffffff !important;
+      font-weight: 600 !important;
+      box-shadow: 0 1px 2px rgba(79, 70, 229, 0.2) !important;
+    }
+
+    .pagination > .disabled > a,
+    .pagination > .disabled > span {
+      background-color: #ffffff !important;
+      border-color: var(--border-color) !important;
+      color: #94a3b8 !important;
+      cursor: not-allowed !important;
+      opacity: 0.6 !important;
+    }
+
+  /* Kanban Board View */
+  .kanban-board-card {
+    background-color: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+    margin-bottom: 25px;
+  }
+
+  .kanban-board-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+    align-items: flex-start;
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 8px;
+  }
+
+  @@media (max-width: 1300px) {
+    .kanban-board-grid {
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    }
+  }
+
+  @@media (max-width: 992px) {
+    .kanban-board-grid {
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    }
+  }
+
+  @@media (max-width: 600px) {
+    .kanban-board-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .kanban-column {
+    background: #F3F4F6;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 0 0 16px 0;
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 215px);
+    min-height: 640px;
+    overflow: hidden;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+  }
+
+    .kanban-column.drag-over {
+      background-color: #EEF2FF !important;
+      border: 2px dashed #4F46E5 !important;
+    }
+
+  .kanban-drop-placeholder {
+    height: 110px;
+    border: 2px dashed #818CF8;
+    background: #EEF2FF;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    transition: all 0.15s ease;
+    pointer-events: none;
+  }
+
+  .kanban-col-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #94A3B8;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 14px 12px 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+  }
+
+  .kanban-col-title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kanban-col-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: #ffffff;
+    margin: 0;
+  }
+
+  .kanban-col-count {
+    background: #E2E8F0;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 500;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .kanban-cards-container {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1;
+    height: calc(100vh - 275px);
+    min-height: 570px;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0 14px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+    .kanban-cards-container::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .kanban-cards-container::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .kanban-cards-container::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 6px;
+    }
+
+      .kanban-cards-container::-webkit-scrollbar-thumb:hover {
+        background-color: #94a3b8;
+      }
+
+  .kanban-ticket-card {
+    background: #ffffff;
+    border: 1px solid #eef2f6;
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+    cursor: grab;
+    user-select: none;
+    -webkit-user-drag: element;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+  }
+
+    .kanban-ticket-card:active {
+      cursor: grabbing;
+    }
+
+    .kanban-ticket-card.is-dragging {
+      opacity: 0.4;
+      transform: scale(0.97) rotate(1deg);
+      border: 2px dashed #6366f1 !important;
+      box-shadow: 0 10px 25px rgba(99, 102, 241, 0.2) !important;
+    }
+
+    .kanban-ticket-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+      border-color: #cbd5e1;
+    }
+
+  .kanban-card-title {
+    font-size: 15px;
+    font-weight: 400;
+    color: #0F172A;
+    margin-bottom: 12px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kanban-card-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+    font-size: 13px;
+    gap: 8px;
+  }
+
+    .kanban-card-row:last-child {
+      margin-bottom: 0;
+    }
+
+  .kanban-field-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .kanban-field-right {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    text-align: right;
+  }
+
+  .kanban-label {
+    color: #94a3b8;
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+  }
+
+  .kanban-id-val {
+    color: #6366f1 !important;
+    font-weight: 400;
+    font-size: 13px;
+    text-decoration: none !important;
+  }
+
+    .kanban-id-val:hover {
+      text-decoration: underline !important;
+    }
+
+  .kanban-val-bold {
+    color: #1e293b;
+    font-weight: 400;
+    font-size: 13px;
+  }
+
+  .kanban-val-text {
+    color: #334155;
+    font-weight: 400;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kanban-avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: #f1f5f9;
+    color: #475569;
+    font-size: 9.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .kanban-empty-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 12px;
+    color: #94a3b8;
+    font-size: 13px;
+    font-weight: 500;
+    gap: 8px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    margin: auto 0;
+  }
+
+    .kanban-empty-placeholder i {
+      font-size: 24px;
+      color: #cbd5e1;
+    }
+
+  .ticket-center-wrapper {
+    padding-top: 10px;
+    position: relative;
+  }
+
+  /* Themed Modern Loading Overlay for Table / Card Sorting and Filtering */
+  .kira-table-loading-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(2.5px);
+    -webkit-backdrop-filter: blur(2.5px);
+    z-index: 1000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    transition: opacity 0.2s ease;
+  }
+
+    .kira-table-loading-overlay.active {
+      display: flex !important;
+    }
+
+  .kira-loader-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 32px;
+    background: #ffffff;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px -5px rgba(59, 125, 253, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+    border: 1px solid rgba(59, 125, 253, 0.15);
+  }
+
+  .kira-spinner {
+    width: 38px;
+    height: 38px;
+    border: 3.5px solid #e0e7ff;
+    border-top: 3.5px solid #3B7DFD;
+    border-radius: 50%;
+    animation: kira-spin 0.75s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+  }
+
+  .kira-loader-text {
+    margin-top: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #1e293b;
+    letter-spacing: 0.3px;
+  }
+
+  @@keyframes kira-spin {
+    0% {
+      transform: rotate(0deg);
+    }
+
+    100% {
+      transform: rotate(360deg);
+    }
+  }
+</style>
+
+<div class="ticket-center-wrapper">
+  <!-- Unified Filter Bar Partial (Breadcrumbs, Filters, Quick Actions, Tabs) -->
+  @Html.Partial("_FilterBar")
+
+  <!-- Instant Column Hiding Style to Prevent Page Reload Flicker -->
+  <style id="customColumnsDynamicStyle"></style>
+  <script>
+    (function () {
+      try {
+        var uid = '@currentUserId';
+        var key = 'kira_ticket_columns_' + (uid || 'default');
+        var raw = localStorage.getItem(key);
+        if (raw) {
+          var settings = JSON.parse(raw);
+          var css = '';
+          var colOrder = ['action','ticketId','assigned','title','project','status','owner','type','category','priority','rework','targetDate','remaningDays','dueDate','receivedDate','approvedTime'];
+          var lastVisibleCol = null;
+          for (var i = 0; i < colOrder.length; i++) {
+            var colKey = colOrder[i];
+            if (settings[colKey] === false) {
+              css += '.kira-ticket-table th.td-col-' + colKey + ', .kira-ticket-table td.td-col-' + colKey + ' { display: none !important; }\n';
+            } else {
+              lastVisibleCol = colKey;
+            }
+          }
+          if (lastVisibleCol) {
+            css += '.kira-ticket-table th.td-col-' + lastVisibleCol + ', .kira-ticket-table td.td-col-' + lastVisibleCol + ' { border-right: none !important; }\n';
+          }
+          var styleEl = document.getElementById('customColumnsDynamicStyle');
+          if (styleEl) {
+            styleEl.innerHTML = css;
+          }
+        }
+      } catch (e) { }
+    })();
+  </script>
+
+  <div class="table-card" id="ticketTableViewCard">
+    <div style="padding: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%;">
+      @if (!tickets.Any())
+      {
+        <div class="empty-state text-center" style="padding: 60px 20px; background-color: #ffffff; border-radius: 4px; color: #5a6b82; display: flex; flex-direction: column; align-items: center; justify-content: center;">
+          <div class="empty-state-icon" style="font-size: 54px; color: #cbd5e1; margin-bottom: 16px;">
+            <i class="fa fa-inbox"></i>
+          </div>
+          <h4 style="font-weight: 600; color: #1e293b; margin-bottom: 8px; font-size: 17px;">No Tickets Found</h4>
+          <p style="color: #64748b; font-size: 14px; max-width: 450px; margin: 0 auto; line-height: 1.5;">There are no tickets matching the selected filters.</p>
+        </div>
+      }
+      else
+      {
+        <div class="table-responsive">
+          <table class="table kira-ticket-table" style="width:100%;">
+            <thead>
+              <tr>
+                @* Action Column (Admin Only) *@
+                @if (isUserAdmin)
+                {
+                  <th class="text-center td-col td-col-action" data-col="action">
+                    ACTION
+                  </th>
+                }
+                <th class="td-col td-col-ticketId" data-col="ticketId">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "TicketId", "ID", ajaxSortOptions)
+                </th>
+                <th class="td-col td-col-assigned" data-col="assigned">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "AssignedTo", "ASSIGNED", ajaxSortOptions)
+                </th>
+                <th class="td-col td-col-title" data-col="title">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "Title", "TITLE", ajaxSortOptions)
+                </th>
+                <th class="td-col td-col-project" data-col="project">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "ProjectName", "PROJECT", ajaxSortOptions)
+                </th>
+                <th class="text-center td-col td-col-status" data-col="status">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "TicketStatus", "STATUS", ajaxSortOptions)
+                </th>
+                <th class="td-col td-col-owner" data-col="owner">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "Owner", "OWNER", ajaxSortOptions)
+                </th>
+                <th class="td-col td-col-type" data-col="type">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "TicketType", "TYPE", ajaxSortOptions)
+                </th>
+                <th class="td-col td-col-category" data-col="category">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "Category", "CATEGORY", ajaxSortOptions)
+                </th>
+                <th class="td-col td-col-priority" data-col="priority">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "Priority", "PRIORITY", ajaxSortOptions)
+                </th>
+                <th class="text-center td-col td-col-rework" data-col="rework">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "ReworkCount", "REWORK", ajaxSortOptions)
+                </th>
+                <th class="text-center td-col td-col-targetDate" data-col="targetDate">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "TargetDate", "LIVE DATE", ajaxSortOptions)
+                </th>
+                <th class="text-center td-col td-col-remaningDays" data-col="remaningDays">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "RemaningDays", "+/- DAYS", ajaxSortOptions)
+                </th>
+                @if (showApproxCompDate)
+                {
+                  <th class="text-center td-col td-col-dueDate" data-col="dueDate">
+                    @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "DueDate", "APPROX.COMP.DATE", ajaxSortOptions)
+                  </th>
+                }
+                <th class="text-center td-col td-col-receivedDate" data-col="receivedDate">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "ReceivedDate", "RECEIVED DATE", ajaxSortOptions)
+                </th>
+                <th class="text-center td-col td-col-approvedTime" data-col="approvedTime">
+                  @Ajax.SortableColumnHeader(Html, Model.CurrentListSetting, Model.CurrentPage, "SortList", Model.CurrentListSetting.ListName, "ApprovedDateTime", "APPROVED TIME", ajaxSortOptions)
+                </th>
+              </tr>
+            </thead>
+            <tbody class="ticketItems">
+              @foreach (var item in tickets)
+              {
+                var ownerName = item.GetOwnerInfo().DisplayName;
+                var assignedName = item.GetAssignedToInfo().DisplayName;
+                if (string.IsNullOrWhiteSpace(assignedName)) { assignedName = "Unassigned"; }
+
+                var liveDtStr = item.TargetDate.HasValue ? item.TargetDate.Value.LocalDateTime.ToString("yyyy-MM-dd") : (item.ApprovedDateTime.HasValue ? item.ApprovedDateTime.Value.LocalDateTime.ToString("yyyy-MM-dd") : "");
+                var createdDtStr = item.CreatedDate.LocalDateTime.ToString("yyyy-MM-dd");
+                var mainDtStr = !string.IsNullOrEmpty(liveDtStr) ? liveDtStr : createdDtStr;
+                var projDisplay = !string.IsNullOrEmpty(item.ProjectName) ? item.ProjectName : (item.Project != null ? item.Project.ProjectName : "");
+                var pStrVal = !string.IsNullOrWhiteSpace(item.Priority) ? item.Priority.Trim() : "Low";
+
+                string rowTaskStatus = null;
+                if (taskStatuses != null && taskStatuses.ContainsKey(item.TicketId))
+                {
+                  rowTaskStatus = taskStatuses[item.TicketId];
+                }
+                bool isRowRunning = (runningTicketIds != null && runningTicketIds.Contains(item.TicketId)) || (!string.IsNullOrEmpty(rowTaskStatus) && rowTaskStatus.Equals("Running", StringComparison.OrdinalIgnoreCase));
+
+                var rowSubs = ticketSubscribersMap.ContainsKey(item.TicketId) ? ticketSubscribersMap[item.TicketId] : new List<string>();
+                var rowSubsId = string.Join(",", rowSubs);
+
+                bool isLiveItem = (isLiveTab && item.TargetDate.HasValue) || (item.IsLive && item.TargetDate.HasValue);
+
+                <tr class="clickable td-ticket-row @(isRowRunning ? "tr-running-task" : "") @(item.IsDue ? "due" : (item.IsOverDue ? "overdue" : string.Empty))"
+                    data-ticket-id="@item.TicketId"
+                    data-is-running="@(isRowRunning ? "true" : "false")"
+                    data-ticket-date="@mainDtStr"
+                    data-live-date="@liveDtStr"
+                    data-created-date="@createdDtStr"
+                    data-ticket-status="@(isLiveItem ? "Live" : item.TicketStatus.ToString())"
+                    data-priority="@pStrVal.ToLower()"
+                    data-project="@projDisplay.ToLower().Trim()"
+                    data-category="@((item.Category ?? "").ToLower().Trim())"
+                    data-owner="@(ownerName.ToLower().Trim())"
+                    data-owner-id="@((item.Owner ?? "").ToLower().Trim())"
+                    data-assigned="@(assignedName.ToLower().Trim())"
+                    data-assigned-id="@((item.AssignedTo ?? "").ToLower().Trim())"
+                    data-subscribers-id="@rowSubsId">
+                  @* Action Column (Admin Only) *@
+                  @if (isUserAdmin)
+                  {
+                    <td class="text-center td-col td-col-action" data-col="action" style="white-space: nowrap;" onclick="event.stopPropagation();">
+                      <button type="button"
+                              class="btn-ticket-delete js-btn-delete-ticket"
+                              data-ticket-id="@item.TicketId"
+                              data-ticket-title="@item.Title"
+                              title="Hard Delete Ticket #@item.TicketId"
+                              onclick="event.stopPropagation(); deleteTicketAdmin(@item.TicketId, '@Html.Raw(HttpUtility.JavaScriptStringEncode(item.Title))');">
+                        <i class="fa fa-trash-o" style="font-size: 15px;"></i>
+                      </button>
+                    </td>
+                  }
+
+                  <!-- 1. ID Column -->
+                  <td class="td-col td-col-ticketId" data-col="ticketId">
+                    <a href="@Url.Action("Index", "Ticket", new {area = "", id = item.TicketId ,FromList = @ViewBag.FromList  })" class="ticket-id-link" data-ticket-id="@item.TicketId">
+                      @item.GetFormattedTicketId()
+                    </a>
+                  </td>
+
+                  <!-- 5. Assigned Column -->
+                  <td class="td-col td-col-assigned" data-col="assigned">
+                    @if (string.IsNullOrWhiteSpace(item.AssignedTo) || assignedName.Equals("Unassigned", StringComparison.OrdinalIgnoreCase) || assignedName == "-")
+                    {
+                      <span style="color: #94a3b8; font-size: 14px;">-</span>
+                    }
+                    else
+                    {
+                      <div class="user-avatar-pill">
+                        <span class="user-avatar-initial" style="color: #475569;">@GetInitials(assignedName)</span>
+                        <span class="user-avatar-name">@assignedName</span>
+                      </div>
+                    }
+                  </td>
+
+                  <!-- 2. Title Column -->
+                  <td class="td-col td-col-title" data-col="title">
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;">
+                      <div class="ticket-row-title" title="@item.Title" style="flex: 0 1 auto;">
+                        @item.Title
+                      </div>
+                      <span class="ticket-last-update-tag" style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: #64748b; white-space: nowrap; flex-shrink: 0;" title="Last Updated: @item.LastUpdateDate.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt")">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: middle; flex-shrink: 0;">
+                          <circle cx="12" cy="12" r="10"></circle>
+                          <polyline points="12 6 12 12 16 14"></polyline>
+                        </svg>
+                        <span>@item.LastUpdateDate.LocalDateTime.ToString("dd MMM hh:mm tt")</span>
+                      </span>
+                    </div>
+                  </td>
+
+                  <!-- 2.5 Project Column -->
+                  <td class="td-col td-col-project" data-col="project">
+                    @{
+                      string pColor = null;
+                      if (!string.IsNullOrEmpty(projDisplay) && projectColorByName.ContainsKey(projDisplay))
+                      {
+                        pColor = projectColorByName[projDisplay];
+                      }
+                      else if (projectColorById.ContainsKey(item.ProjectId))
+                      {
+                        pColor = projectColorById[item.ProjectId];
+                      }
+                      if (string.IsNullOrEmpty(pColor)) { pColor = "#64748B"; }
+                    }
+                    @if (string.IsNullOrEmpty(projDisplay))
+                    {
+                      <span>-</span>
+                    }
+                    else
+                    {
+                      <div style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="@pColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; display: inline-block; vertical-align: middle;">
+                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                        </svg>
+                        <span>@projDisplay</span>
+                      </div>
+                    }
+                  </td>
+
+                  <!-- 3. Status Column -->
+                  <td class="text-center td-col td-col-status" data-col="status" style="white-space: nowrap;">
+                    <div style="display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: nowrap; white-space: nowrap;">
+                      @{
+                        bool isLiveTicket = (isLiveTab && item.TargetDate.HasValue) || (item.IsLive && item.TargetDate.HasValue);
+                        string rawStatus = item.TicketStatus.ToString();
+                        int stInt = (int)item.TicketStatus;
+                        string statusStr = rawStatus;
+                        string statusClass = "status-open";
+
+                        if (isLiveTicket)
+                        {
+                          statusStr = "Live";
+                          statusClass = "status-live";
+                        }
+                        else if (stInt == 0 || rawStatus.Equals("Active", StringComparison.OrdinalIgnoreCase) || rawStatus == "0")
+                        {
+                          statusStr = "Active";
+                          statusClass = "status-active";
+                        }
+                        else if (stInt == 1 || rawStatus.Equals("MoreInfo", StringComparison.OrdinalIgnoreCase) || rawStatus.Equals("More Info", StringComparison.OrdinalIgnoreCase) || rawStatus.Equals("More Info.", StringComparison.OrdinalIgnoreCase) || rawStatus.Equals("MoreInfo.", StringComparison.OrdinalIgnoreCase) || rawStatus == "1")
+                        {
+                          statusStr = "More Info.";
+                          statusClass = "status-moreinfo";
+                        }
+                        else if (stInt == 2 || rawStatus.Equals("Resolved", StringComparison.OrdinalIgnoreCase) || rawStatus == "2")
+                        {
+                          statusStr = "Resolved";
+                          statusClass = "status-resolved";
+                        }
+                        else if (stInt == 3 || rawStatus.Equals("Closed", StringComparison.OrdinalIgnoreCase) || rawStatus == "3")
+                        {
+                          statusStr = "Closed";
+                          statusClass = "status-closed";
+                        }
+                        else if (stInt == 4 || rawStatus.Equals("Hold", StringComparison.OrdinalIgnoreCase) || rawStatus == "4")
+                        {
+                          statusStr = "Hold";
+                          statusClass = "status-hold";
+                        }
+                        else if (rawStatus.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
+                        {
+                          statusStr = "Cancelled";
+                          statusClass = "status-cancelled";
+                        }
+                        else if (rawStatus.Equals("InProgress", StringComparison.OrdinalIgnoreCase) || rawStatus.Equals("In Progress", StringComparison.OrdinalIgnoreCase))
+                        {
+                          statusStr = "In Progress";
+                          statusClass = "status-inprogress";
+                        }
+
+                        string currentTaskStatus = null;
+                        if (taskStatuses != null && taskStatuses.ContainsKey(item.TicketId))
+                        {
+                          currentTaskStatus = taskStatuses[item.TicketId];
+                        }
+                        bool isTaskRunning = !string.IsNullOrEmpty(currentTaskStatus) && currentTaskStatus.Equals("Running", StringComparison.OrdinalIgnoreCase);
+                      }
+                      @if (isTaskRunning)
+                      {
+                        <span class="status-pill status-running" title="Task is currently running">
+                          Running
+                        </span>
+                      }
+                      else
+                      {
+                        <span class="status-pill @statusClass">
+                          @statusStr
+                        </span>
+                      }
+                    </div>
+                  </td>
+
+                  <!-- 4. Owner Column -->
+                  <td class="td-col td-col-owner" data-col="owner">
+                    <div class="user-avatar-pill">
+                      <span class="user-avatar-initial">@GetInitials(ownerName)</span>
+                      <span class="user-avatar-name">@ownerName</span>
+                    </div>
+                  </td>
+
+                  <!-- 6. Type Column -->
+                  <td class="td-col td-col-type" data-col="type">
+                    <span>@(string.IsNullOrEmpty(item.TicketType) ? "New Requirement" : item.TicketType)</span>
+                  </td>
+
+                  <!-- 7. Category Column -->
+                  <td class="td-col td-col-category" data-col="category">
+                    <span>@(string.IsNullOrEmpty(item.Category) ? "Utility" : item.Category)</span>
+                  </td>
+
+                  <!-- 8. Priority Column -->
+                  <td class="td-col td-col-priority" data-col="priority">
+                    @{
+                      string pStr = !string.IsNullOrWhiteSpace(item.Priority) ? item.Priority.Trim() : "Low";
+                      string dotClass = "dot-low";
+                      if (pStr.Equals("Urgent", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase))
+                      {
+                        dotClass = "dot-urgent";
+                        pStr = "Urgent";
+                      }
+                      else if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase))
+                      {
+                        dotClass = "dot-high";
+                      }
+                      else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase))
+                      {
+                        dotClass = "dot-medium";
+                      }
+                    }
+                    <div class="priority-item">
+                      <span class="priority-dot @dotClass"></span>
+                      <span>@pStr</span>
+                    </div>
+                  </td>
+
+                  <!-- 9. Rework Column -->
+                  <td class="text-center td-col td-col-rework" data-col="rework">
+                    <span style="@(item.ReworkCount > 0 ? "color: #ef4444; font-weight: 600;" : "")">@(item.ReworkCount ?? 0)</span>
+                  </td>
+
+                  <!-- 10. Live Date Column -->
+                  <td class="text-center td-col td-col-targetDate" data-col="targetDate">
+                    <span>@FormatSmartDateStr(item.TargetDateAsString, showTime: false)</span>
+                  </td>
+
+                  <!-- 11. +/- Days Column -->
+                  <td class="text-center td-col td-col-remaningDays" data-col="remaningDays">
+                    @{
+                      string dayColorStyle = "";
+                      if (item.IsOverDue || (item.RemaningDays.HasValue && item.RemaningDays.Value < 0))
+                      {
+                        dayColorStyle = "color: #ef4444; font-weight: 700;"; // Red for overdue
+                      }
+                      else if (item.IsDue || (item.RemaningDays.HasValue && item.RemaningDays.Value == 0))
+                      {
+                        dayColorStyle = "color: #f97316; font-weight: 700;"; // Orange for due today
+                      }
+                    }
+                    <span style="@dayColorStyle">@(item.RemaningDays.HasValue ? Math.Abs(item.RemaningDays.Value).ToString() : "")</span>
+                  </td>
+
+                  @if (showApproxCompDate)
+                  {
+                    <!-- 12. Approx.Comp.date Column -->
+                    <td class="text-center td-col td-col-dueDate" data-col="dueDate">
+                      <span>@FormatSmartDateStr(!string.IsNullOrWhiteSpace(item.DueDateAsString) ? item.DueDateAsString : item.TargetDateAsString)</span>
+                    </td>
+                  }
+
+                  <!-- 13. Received Date Column -->
+                  <td class="text-center td-col td-col-receivedDate" data-col="receivedDate">
+                    <span>@FormatSmartDateStr(item.ReceivedDateAsString)</span>
+                  </td>
+
+                  <!-- 14. Approved Time Column -->
+                  <td class="text-center td-col td-col-approvedTime" data-col="approvedTime">
+                    <span>@FormatSmartDateStr(item.ApprovedDateTimeAsString)</span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (tickets.Any())
+      {
+        int firstItem = (Model.Tickets.PageNumber - 1) * Model.Tickets.PageSize + 1;
+        int lastItem = Math.Min(Model.Tickets.PageNumber * Model.Tickets.PageSize, Model.Tickets.TotalItemCount);
+        <div class="table-card-footer">
+          <div class="footer-left-info">
+            Showing @firstItem to @lastItem of @Model.Tickets.TotalItemCount tickets
+          </div>
+          <div class="footer-right-pagination">
+            <div class="rows-per-page-wrap">
+              <span>Rows per page:</span>
+              <div class="rows-select-container">
+                @Html.DropDownList("PageSize", Model.FilterBar.ItemsPerPageSelectList, new { @class = "postback form-control number-select" })
+                <i class="fa fa-angle-down"></i>
+              </div>
+            </div>
+            <div class="kira-pagination">
+              @Html.PagedListPager(
+                  Model.Tickets,
+                  page => Url.Action("PageList", new { listName = Model.CurrentListSetting.ListName, page, isTaskRunning = Model.IsTaskRunning }),
+                  PagedListRenderOptions.EnableUnobtrusiveAjaxReplacing(
+                      new PagedListRenderOptions
+                      {
+                          LinkToPreviousPageFormat = "Previous",
+                          LinkToNextPageFormat = "Next",
+                          DisplayLinkToFirstPage = PagedListDisplayMode.IfNeeded,
+                          LinkToFirstPageFormat = "1",
+                          DisplayLinkToLastPage = PagedListDisplayMode.IfNeeded,
+                          LinkToLastPageFormat = Model.Tickets.PageCount.ToString(),
+                          DisplayLinkToPreviousPage = PagedListDisplayMode.Always,
+                          DisplayLinkToNextPage = PagedListDisplayMode.Always,
+                          DisplayEllipsesWhenNotShowingAllPageNumbers = true,
+                          EllipsesFormat = "...",
+                          MaximumPageNumbersToDisplay = 5
+                      },
+                      ajaxPagerOptions
+                  )
+              )
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- Kanban / Card Grid View Container -->
+  <div class="kanban-board-card" id="ticketKanbanViewCard" style="display: none;">
+    @{
+      var activeTickets = new List<Ticket>();
+      var holdTickets = new List<Ticket>();
+      var closedTickets = new List<Ticket>();
+      var resolvedTickets = new List<Ticket>();
+      var liveTickets = new List<Ticket>();
+
+      var kanbanTickets = Model.KanbanTickets ?? (IEnumerable<Ticket>)tickets;
+      foreach (var t in kanbanTickets)
+      {
+        var st = t.TicketStatus.ToString();
+        int stInt = (int)t.TicketStatus;
+
+        if (t.IsLive)
+        {
+          if (t.TargetDate.HasValue && t.TargetDate.Value.LocalDateTime.Date == DateTime.Today)
+          {
+            liveTickets.Add(t);
+          }
+          // Non-today live tickets are excluded from closed/active columns, matching the list logic
+        }
+        else if (stInt == 4 || st.Equals("Hold", StringComparison.OrdinalIgnoreCase) || st == "4")
+        {
+          holdTickets.Add(t);
+        }
+        else if (stInt == 2 || st.Equals("Resolved", StringComparison.OrdinalIgnoreCase) || st == "2")
+        {
+          resolvedTickets.Add(t);
+        }
+        else if (stInt == 3 || st.Equals("Closed", StringComparison.OrdinalIgnoreCase) || st == "3")
+        {
+          closedTickets.Add(t);
+        }
+        else
+        {
+          activeTickets.Add(t);
+        }
+      }
+    }
+
+    <div class="kanban-board-grid">
+      <!-- 1. ACTIVE COLUMN (Active + More Info) -->
+      <div class="kanban-column" data-status="active">
+        <div class="kanban-col-header">
+          <div class="kanban-col-title-wrap">
+            <span class="kanban-col-title">Active (Active + More Info)</span>
+          </div>
+          <span class="kanban-col-count">@activeTickets.Count</span>
+        </div>
+        <div class="kanban-cards-container">
+          @if (!activeTickets.Any())
+          {
+            <div class="kanban-empty-placeholder">
+              <i class="fa fa-inbox"></i>
+              <span>No tickets</span>
+            </div>
+          }
+          @foreach (var item in activeTickets)
+          {
+            var assignedName = item.GetAssignedToInfo().DisplayName;
+            if (string.IsNullOrWhiteSpace(assignedName)) { assignedName = "Unassigned"; }
+
+            var liveDtStr = item.TargetDate.HasValue ? item.TargetDate.Value.LocalDateTime.ToString("yyyy-MM-dd") : (item.ApprovedDateTime.HasValue ? item.ApprovedDateTime.Value.LocalDateTime.ToString("yyyy-MM-dd") : "");
+            var createdDtStr = item.CreatedDate.LocalDateTime.ToString("yyyy-MM-dd");
+            var mainDtStr = !string.IsNullOrEmpty(liveDtStr) ? liveDtStr : createdDtStr;
+            var projDisplay = !string.IsNullOrEmpty(item.ProjectName) ? item.ProjectName : (item.Project != null ? item.Project.ProjectName : "-");
+
+            string pStr = !string.IsNullOrWhiteSpace(item.Priority) ? item.Priority.Trim() : "Low";
+            string dotClass = "dot-low";
+            if (pStr.Equals("Urgent", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-urgent";
+              pStr = "Urgent";
+            }
+            else if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-high";
+            }
+            else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-medium";
+            }
+
+            string cardTaskStatus = null;
+            if (taskStatuses != null && taskStatuses.ContainsKey(item.TicketId))
+            {
+              cardTaskStatus = taskStatuses[item.TicketId];
+            }
+            bool isCardRunning = (runningTicketIds != null && runningTicketIds.Contains(item.TicketId)) || (!string.IsNullOrEmpty(cardTaskStatus) && cardTaskStatus.Equals("Running", StringComparison.OrdinalIgnoreCase));
+
+            <div class="kanban-ticket-card @(isCardRunning ? "running-task" : "")"
+                 data-ticket-id="@item.TicketId"
+                 data-ticket-date="@mainDtStr"
+                 data-live-date="@liveDtStr"
+                 data-created-date="@createdDtStr"
+                 data-ticket-status="@item.TicketStatus.ToString()"
+                 data-priority="@pStr.ToLower()"
+                 data-project="@projDisplay.ToLower().Trim()"
+                 data-category="@((item.Category ?? "").ToLower().Trim())"
+                 data-owner="@(item.GetOwnerInfo().DisplayName.ToLower().Trim())"
+                 data-owner-id="@((item.Owner ?? "").ToLower().Trim())"
+                 data-assigned="@(assignedName.ToLower().Trim())"
+                 data-assigned-id="@((item.AssignedTo ?? "").ToLower().Trim())">
+
+              <div class="kanban-card-title" title="@item.Title">
+                @item.Title
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Ticket ID:</span>
+                  <a href="@Url.Action("Index", "Ticket", new { area = "", id = item.TicketId, FromList = @ViewBag.FromList })"
+                     class="kanban-id-val"
+                     data-ticket-id="@item.TicketId"
+                     onclick="event.stopPropagation();">
+                    @item.GetFormattedTicketId()
+                  </a>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-label">Priority:</span>
+                  <span class="priority-dot @dotClass"></span>
+                  <span class="kanban-val-bold">@pStr</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Project:</span>
+                </div>
+                <div class="kanban-field-right" style="max-width: 75%;">
+                  <span class="kanban-val-text" title="@projDisplay">@projDisplay</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Assigned To:</span>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-avatar">@GetInitials(assignedName)</span>
+                  <span class="kanban-val-text">@assignedName</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Last Activity:</span>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-val-text">@item.LastUpdateDate.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- 2. QA / RESOLVED COLUMN -->
+      <div class="kanban-column" data-status="resolved">
+        <div class="kanban-col-header">
+          <div class="kanban-col-title-wrap">
+            <span class="kanban-col-title">QA / Resolved</span>
+          </div>
+          <span class="kanban-col-count">@resolvedTickets.Count</span>
+        </div>
+        <div class="kanban-cards-container">
+          @if (!resolvedTickets.Any())
+          {
+            <div class="kanban-empty-placeholder">
+              <i class="fa fa-inbox"></i>
+              <span>No tickets</span>
+            </div>
+          }
+          @foreach (var item in resolvedTickets)
+          {
+            var assignedName = item.GetAssignedToInfo().DisplayName;
+            if (string.IsNullOrWhiteSpace(assignedName)) { assignedName = "Unassigned"; }
+
+            var liveDtStr = item.TargetDate.HasValue ? item.TargetDate.Value.LocalDateTime.ToString("yyyy-MM-dd") : (item.ApprovedDateTime.HasValue ? item.ApprovedDateTime.Value.LocalDateTime.ToString("yyyy-MM-dd") : "");
+            var createdDtStr = item.CreatedDate.LocalDateTime.ToString("yyyy-MM-dd");
+            var mainDtStr = !string.IsNullOrEmpty(liveDtStr) ? liveDtStr : createdDtStr;
+            var projDisplay = !string.IsNullOrEmpty(item.ProjectName) ? item.ProjectName : (item.Project != null ? item.Project.ProjectName : "-");
+
+            string pStr = !string.IsNullOrWhiteSpace(item.Priority) ? item.Priority.Trim() : "Low";
+            string dotClass = "dot-low";
+            if (pStr.Equals("Urgent", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-urgent";
+              pStr = "Urgent";
+            }
+            else if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-high";
+            }
+            else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-medium";
+            }
+
+            string cardTaskStatus = null;
+            if (taskStatuses != null && taskStatuses.ContainsKey(item.TicketId))
+            {
+              cardTaskStatus = taskStatuses[item.TicketId];
+            }
+            bool isCardRunning = (runningTicketIds != null && runningTicketIds.Contains(item.TicketId)) || (!string.IsNullOrEmpty(cardTaskStatus) && cardTaskStatus.Equals("Running", StringComparison.OrdinalIgnoreCase));
+
+            <div class="kanban-ticket-card @(isCardRunning ? "running-task" : "")"
+                 data-ticket-id="@item.TicketId"
+                 data-ticket-date="@mainDtStr"
+                 data-live-date="@liveDtStr"
+                 data-created-date="@createdDtStr"
+                 data-ticket-status="@item.TicketStatus.ToString()"
+                 data-priority="@pStr.ToLower()"
+                 data-project="@projDisplay.ToLower().Trim()"
+                 data-category="@((item.Category ?? "").ToLower().Trim())"
+                 data-owner="@(item.GetOwnerInfo().DisplayName.ToLower().Trim())"
+                 data-owner-id="@((item.Owner ?? "").ToLower().Trim())"
+                 data-assigned="@(assignedName.ToLower().Trim())"
+                 data-assigned-id="@((item.AssignedTo ?? "").ToLower().Trim())">
+
+              <div class="kanban-card-title" title="@item.Title">
+                @item.Title
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Ticket ID:</span>
+                  <a href="@Url.Action("Index", "Ticket", new { area = "", id = item.TicketId, FromList = @ViewBag.FromList })"
+                     class="kanban-id-val"
+                     data-ticket-id="@item.TicketId"
+                     onclick="event.stopPropagation();">
+                    @item.GetFormattedTicketId()
+                  </a>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-label">Priority:</span>
+                  <span class="priority-dot @dotClass"></span>
+                  <span class="kanban-val-bold">@pStr</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Project:</span>
+                </div>
+                <div class="kanban-field-right" style="max-width: 75%;">
+                  <span class="kanban-val-text" title="@projDisplay">@projDisplay</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Assigned To:</span>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-avatar">@GetInitials(assignedName)</span>
+                  <span class="kanban-val-text">@assignedName</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Last Activity:</span>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-val-text">@item.LastUpdateDate.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- 3. CLOSED COLUMN -->
+      <div class="kanban-column" data-status="closed">
+        <div class="kanban-col-header">
+          <div class="kanban-col-title-wrap">
+            <span class="kanban-col-title">Closed</span>
+          </div>
+          <span class="kanban-col-count">@closedTickets.Count</span>
+        </div>
+        <div class="kanban-cards-container">
+          @if (!closedTickets.Any())
+          {
+            <div class="kanban-empty-placeholder">
+              <i class="fa fa-inbox"></i>
+              <span>No tickets</span>
+            </div>
+          }
+          @foreach (var item in closedTickets)
+          {
+            var assignedName = item.GetAssignedToInfo().DisplayName;
+            if (string.IsNullOrWhiteSpace(assignedName)) { assignedName = "Unassigned"; }
+
+            var liveDtStr = item.TargetDate.HasValue ? item.TargetDate.Value.LocalDateTime.ToString("yyyy-MM-dd") : (item.ApprovedDateTime.HasValue ? item.ApprovedDateTime.Value.LocalDateTime.ToString("yyyy-MM-dd") : "");
+            var createdDtStr = item.CreatedDate.LocalDateTime.ToString("yyyy-MM-dd");
+            var mainDtStr = !string.IsNullOrEmpty(liveDtStr) ? liveDtStr : createdDtStr;
+            var projDisplay = !string.IsNullOrEmpty(item.ProjectName) ? item.ProjectName : (item.Project != null ? item.Project.ProjectName : "-");
+
+            string pStr = !string.IsNullOrWhiteSpace(item.Priority) ? item.Priority.Trim() : "Low";
+            string dotClass = "dot-low";
+            if (pStr.Equals("Urgent", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-urgent";
+              pStr = "Urgent";
+            }
+            else if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-high";
+            }
+            else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase))
+            {
+              dotClass = "dot-medium";
+            }
+
+            string cardTaskStatus = null;
+            if (taskStatuses != null && taskStatuses.ContainsKey(item.TicketId))
+            {
+              cardTaskStatus = taskStatuses[item.TicketId];
+            }
+            bool isCardRunning = (runningTicketIds != null && runningTicketIds.Contains(item.TicketId)) || (!string.IsNullOrEmpty(cardTaskStatus) && cardTaskStatus.Equals("Running", StringComparison.OrdinalIgnoreCase));
+
+            <div class="kanban-ticket-card @(isCardRunning ? "running-task" : "")"
+                 data-ticket-id="@item.TicketId"
+                 data-ticket-date="@mainDtStr"
+                 data-live-date="@liveDtStr"
+                 data-created-date="@createdDtStr"
+                 data-ticket-status="@item.TicketStatus.ToString()"
+                 data-priority="@pStr.ToLower()"
+                 data-project="@projDisplay.ToLower().Trim()"
+                 data-category="@((item.Category ?? "").ToLower().Trim())"
+                 data-owner="@(item.GetOwnerInfo().DisplayName.ToLower().Trim())"
+                 data-owner-id="@((item.Owner ?? "").ToLower().Trim())"
+                 data-assigned="@(assignedName.ToLower().Trim())"
+                 data-assigned-id="@((item.AssignedTo ?? "").ToLower().Trim())">
+
+              <div class="kanban-card-title" title="@item.Title">
+                @item.Title
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Ticket ID:</span>
+                  <a href="@Url.Action("Index", "Ticket", new { area = "", id = item.TicketId, FromList = @ViewBag.FromList })"
+                     class="kanban-id-val"
+                     data-ticket-id="@item.TicketId"
+                     onclick="event.stopPropagation();">
+                    @item.GetFormattedTicketId()
+                  </a>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-label">Priority:</span>
+                  <span class="priority-dot @dotClass"></span>
+                  <span class="kanban-val-bold">@pStr</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Project:</span>
+                </div>
+                <div class="kanban-field-right" style="max-width: 75%;">
+                  <span class="kanban-val-text" title="@projDisplay">@projDisplay</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Assigned To:</span>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-avatar">@GetInitials(assignedName)</span>
+                  <span class="kanban-val-text">@assignedName</span>
+                </div>
+              </div>
+
+              <div class="kanban-card-row">
+                <div class="kanban-field-left">
+                  <span class="kanban-label">Last Activity:</span>
+                </div>
+                <div class="kanban-field-right">
+                  <span class="kanban-val-text">@item.LastUpdateDate.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      @if (canUserLiveTickets)
+      {
+        <!-- 4. LIVE COLUMN -->
+        <div class="kanban-column" data-status="live">
+          <div class="kanban-col-header">
+            <div class="kanban-col-title-wrap">
+              <span class="kanban-col-title">Live</span>
+            </div>
+            <span class="kanban-col-count">@liveTickets.Count</span>
+          </div>
+          <div class="kanban-cards-container">
+            @if (!liveTickets.Any())
+            {
+              <div class="kanban-empty-placeholder">
+                <i class="fa fa-inbox"></i>
+                <span>No tickets</span>
+              </div>
+            }
+            @foreach (var item in liveTickets)
+            {
+              var assignedName = item.GetAssignedToInfo().DisplayName;
+              if (string.IsNullOrWhiteSpace(assignedName)) { assignedName = "Unassigned"; }
+
+              var liveDtStr = item.TargetDate.HasValue ? item.TargetDate.Value.LocalDateTime.ToString("yyyy-MM-dd") : (item.ApprovedDateTime.HasValue ? item.ApprovedDateTime.Value.LocalDateTime.ToString("yyyy-MM-dd") : "");
+              var createdDtStr = item.CreatedDate.LocalDateTime.ToString("yyyy-MM-dd");
+              var mainDtStr = !string.IsNullOrEmpty(liveDtStr) ? liveDtStr : createdDtStr;
+              var projDisplay = !string.IsNullOrEmpty(item.ProjectName) ? item.ProjectName : (item.Project != null ? item.Project.ProjectName : "-");
+
+              string pStr = !string.IsNullOrWhiteSpace(item.Priority) ? item.Priority.Trim() : "Low";
+              string dotClass = "dot-low";
+              if (pStr.Equals("Urgent", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase))
+              {
+                dotClass = "dot-urgent";
+                pStr = "Urgent";
+              }
+              else if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase))
+              {
+                dotClass = "dot-high";
+              }
+              else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase))
+              {
+                dotClass = "dot-medium";
+              }
+
+              string cardTaskStatus = null;
+              if (taskStatuses != null && taskStatuses.ContainsKey(item.TicketId))
+              {
+                cardTaskStatus = taskStatuses[item.TicketId];
+              }
+              bool isCardRunning = (runningTicketIds != null && runningTicketIds.Contains(item.TicketId)) || (!string.IsNullOrEmpty(cardTaskStatus) && cardTaskStatus.Equals("Running", StringComparison.OrdinalIgnoreCase));
+
+              <div class="kanban-ticket-card @(isCardRunning ? "running-task" : "")"
+                   data-ticket-id="@item.TicketId"
+                   data-ticket-date="@mainDtStr"
+                   data-live-date="@liveDtStr"
+                   data-created-date="@createdDtStr"
+                   data-ticket-status="Live"
+                   data-priority="@pStr.ToLower()"
+                   data-project="@projDisplay.ToLower().Trim()"
+                   data-category="@((item.Category ?? "").ToLower().Trim())"
+                   data-owner="@(item.GetOwnerInfo().DisplayName.ToLower().Trim())"
+                   data-owner-id="@((item.Owner ?? "").ToLower().Trim())"
+                   data-assigned="@(assignedName.ToLower().Trim())"
+                   data-assigned-id="@((item.AssignedTo ?? "").ToLower().Trim())">
+
+                <div class="kanban-card-title" title="@item.Title">
+                  @item.Title
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Ticket ID:</span>
+                    <a href="@Url.Action("Index", "Ticket", new { area = "", id = item.TicketId, FromList = @ViewBag.FromList })"
+                       class="kanban-id-val"
+                       data-ticket-id="@item.TicketId"
+                       onclick="event.stopPropagation();">
+                      @item.GetFormattedTicketId()
+                    </a>
+                  </div>
+                  <div class="kanban-field-right">
+                    <span class="kanban-label">Priority:</span>
+                    <span class="priority-dot @dotClass"></span>
+                    <span class="kanban-val-bold">@pStr</span>
+                  </div>
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Project:</span>
+                  </div>
+                  <div class="kanban-field-right" style="max-width: 75%;">
+                    <span class="kanban-val-text" title="@projDisplay">@projDisplay</span>
+                  </div>
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Assigned To:</span>
+                  </div>
+                  <div class="kanban-field-right">
+                    <span class="kanban-avatar">@GetInitials(assignedName)</span>
+                    <span class="kanban-val-text">@assignedName</span>
+                  </div>
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Last Activity:</span>
+                  </div>
+                  <div class="kanban-field-right">
+                    <span class="kanban-val-text">@item.LastUpdateDate.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      @if (canUserHoldTickets)
+      {
+        <!-- 5. HOLD COLUMN -->
+        <div class="kanban-column" data-status="hold">
+          <div class="kanban-col-header">
+            <div class="kanban-col-title-wrap">
+              <span class="kanban-col-title">Hold</span>
+            </div>
+            <span class="kanban-col-count">@holdTickets.Count</span>
+          </div>
+          <div class="kanban-cards-container">
+            @if (!holdTickets.Any())
+            {
+              <div class="kanban-empty-placeholder">
+                <i class="fa fa-inbox"></i>
+                <span>No tickets</span>
+              </div>
+            }
+            @foreach (var item in holdTickets)
+            {
+              var assignedName = item.GetAssignedToInfo().DisplayName;
+              if (string.IsNullOrWhiteSpace(assignedName)) { assignedName = "Unassigned"; }
+
+              var liveDtStr = item.TargetDate.HasValue ? item.TargetDate.Value.LocalDateTime.ToString("yyyy-MM-dd") : (item.ApprovedDateTime.HasValue ? item.ApprovedDateTime.Value.LocalDateTime.ToString("yyyy-MM-dd") : "");
+              var createdDtStr = item.CreatedDate.LocalDateTime.ToString("yyyy-MM-dd");
+              var mainDtStr = !string.IsNullOrEmpty(liveDtStr) ? liveDtStr : createdDtStr;
+              var projDisplay = !string.IsNullOrEmpty(item.ProjectName) ? item.ProjectName : (item.Project != null ? item.Project.ProjectName : "-");
+
+              string pStr = !string.IsNullOrWhiteSpace(item.Priority) ? item.Priority.Trim() : "Low";
+              string dotClass = "dot-low";
+              if (pStr.Equals("Urgent", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase))
+              {
+                dotClass = "dot-urgent";
+                pStr = "Urgent";
+              }
+              else if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase))
+              {
+                dotClass = "dot-high";
+              }
+              else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase))
+              {
+                dotClass = "dot-medium";
+              }
+
+              string cardTaskStatus = null;
+              if (taskStatuses != null && taskStatuses.ContainsKey(item.TicketId))
+              {
+                cardTaskStatus = taskStatuses[item.TicketId];
+              }
+              bool isCardRunning = (runningTicketIds != null && runningTicketIds.Contains(item.TicketId)) || (!string.IsNullOrEmpty(cardTaskStatus) && cardTaskStatus.Equals("Running", StringComparison.OrdinalIgnoreCase));
+
+              <div class="kanban-ticket-card @(isCardRunning ? "running-task" : "")"
+                   data-ticket-id="@item.TicketId"
+                   data-ticket-date="@mainDtStr"
+                   data-live-date="@liveDtStr"
+                   data-created-date="@createdDtStr"
+                   data-ticket-status="@item.TicketStatus.ToString()"
+                   data-priority="@pStr.ToLower()"
+                   data-project="@projDisplay.ToLower().Trim()"
+                   data-category="@((item.Category ?? "").ToLower().Trim())"
+                   data-owner="@(item.GetOwnerInfo().DisplayName.ToLower().Trim())"
+                   data-owner-id="@((item.Owner ?? "").ToLower().Trim())"
+                   data-assigned="@(assignedName.ToLower().Trim())"
+                   data-assigned-id="@((item.AssignedTo ?? "").ToLower().Trim())">
+
+                <div class="kanban-card-title" title="@item.Title">
+                  @item.Title
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Ticket ID:</span>
+                    <a href="@Url.Action("Index", "Ticket", new { area = "", id = item.TicketId, FromList = @ViewBag.FromList })"
+                       class="kanban-id-val"
+                       data-ticket-id="@item.TicketId"
+                       onclick="event.stopPropagation();">
+                      @item.GetFormattedTicketId()
+                    </a>
+                  </div>
+                  <div class="kanban-field-right">
+                    <span class="kanban-label">Priority:</span>
+                    <span class="priority-dot @dotClass"></span>
+                    <span class="kanban-val-bold">@pStr</span>
+                  </div>
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Project:</span>
+                  </div>
+                  <div class="kanban-field-right" style="max-width: 75%;">
+                    <span class="kanban-val-text" title="@projDisplay">@projDisplay</span>
+                  </div>
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Assigned To:</span>
+                  </div>
+                  <div class="kanban-field-right">
+                    <span class="kanban-avatar">@GetInitials(assignedName)</span>
+                    <span class="kanban-val-text">@assignedName</span>
+                  </div>
+                </div>
+
+                <div class="kanban-card-row">
+                  <div class="kanban-field-left">
+                    <span class="kanban-label">Last Activity:</span>
+                  </div>
+                  <div class="kanban-field-right">
+                    <span class="kanban-val-text">@item.LastUpdateDate.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+<script type="text/javascript">
+    window.switchTicketViewMode = function (mode) {
+        if (mode === 'cards') {
+            $('#btnViewCards, #btnViewCardsTop').addClass('active');
+            $('#btnViewTable, #btnViewTableTop').removeClass('active');
+            $('#ticketTableViewCard').attr('style', 'display: none !important;');
+            $('#ticketKanbanViewCard').attr('style', 'display: block !important;');
+            $('#ticketTabsCard').attr('style', 'display: none !important;');
+            $('#topViewModeToggles').attr('style', 'display: inline-flex !important;');
+            $('#tabViewModeToggles').hide();
+            localStorage.setItem('ticketCenter_viewMode', 'cards');
+            $('#ticketTabNav').hide();
+        } else {
+            $('#btnViewTable, #btnViewTableTop').addClass('active');
+            $('#btnViewCards, #btnViewCardsTop').removeClass('active');
+            $('#ticketKanbanViewCard').attr('style', 'display: none !important;');
+            $('#ticketTableViewCard').attr('style', 'display: block !important;');
+            $('#ticketTabsCard').removeAttr('style');
+            $('#topViewModeToggles').hide();
+            $('#tabViewModeToggles').attr('style', 'display: inline-flex !important;');
+            localStorage.setItem('ticketCenter_viewMode', 'table');
+            $('#ticketTabNav').show();
+        }
+        if (typeof applyLiveTicketFilters === 'function') {
+            applyLiveTicketFilters();
+        }
+        if (typeof initKanbanDragAndDrop === 'function') {
+            initKanbanDragAndDrop();
+        }
+    };
+
+    window.initTicketViewMode = function () {
+        var mode = localStorage.getItem('ticketCenter_viewMode') || 'table';
+        window.switchTicketViewMode(mode);
+    };
+
+$(document).ready(function() {
+    initTicketViewMode();
+    if (typeof initKanbanDragAndDrop === 'function') {
+        initKanbanDragAndDrop();
+    }
+    if (typeof applyLiveTicketFilters === 'function') {
+        applyLiveTicketFilters();
+    }
+
+    $('#topTicketSearchInput').on('keyup input', function() {
+        if (typeof applyLiveTicketFilters === 'function') {
+            applyLiveTicketFilters();
+        }
+    });
+
+    // Ensure 'Previous' button is first and 'Next' button is last in pagination
+    window.reorderPaginationButtons = function () {
+        $('.kira-pagination .pagination').each(function () {
+            var $p = $(this);
+            var $prevLi = $p.find('li.PagedList-skipToPrevious, li:contains("Previous")').first();
+            if ($prevLi.length) {
+                $p.prepend($prevLi);
+            }
+            var $nextLi = $p.find('li.PagedList-skipToNext, li:contains("Next")').last();
+            if ($nextLi.length) {
+                $p.append($nextLi);
+            }
+        });
+    };
+    reorderPaginationButtons();
+
+    $(document).off('change.pageSize', '#PageSize').on('change.pageSize', '#PageSize', function (e) {
+        if (e) { e.stopPropagation(); }
+        var val = $(this).val();
+        var curListName = '@Model.CurrentListSetting.ListName';
+        if (val && val !== "") {
+            window.lastSelectedPageSize = val;
+            $('#filterPageSizeHidden').val(val);
+            $.ajax({
+                url: '@Url.Action("UpdatePageSize", "TicketCenter")/' + curListName + '/' + val,
+                type: 'POST',
+                success: function (res) {
+                    if (typeof submitFilterFormAjax === 'function') {
+                        submitFilterFormAjax();
+                    } else {
+                        var form = document.getElementById('filterForm');
+                        if (form) { form.submit(); }
+                    }
+                },
+                error: function () {
+                    if (typeof submitFilterFormAjax === 'function') {
+                        submitFilterFormAjax();
+                    }
+                }
+            });
+        }
+    });
+});
+</script>
+
+<!-- TICKET QUICK DETAILS DRAWER OVERLAY & CONTAINER -->
+<div id="tdTicketDrawerBackdrop" class="td-drawer-backdrop" onclick="closeTicketDrawer()"></div>
+<div id="tdTicketDrawer" class="td-drawer-container">
+  <div id="tdTicketDrawerContent">
+    <!-- Content dynamically injected via AJAX -->
+  </div>
+</div>
+
+<style>
+  /* Selected row highlight styling */
+  #ticketList .table tbody tr.td-selected-row {
+    background-color: #e0e7ff !important;
+    border-left: 4px solid #454899 !important;
+  }
+
+  /* Drawer Backdrop */
+  .td-drawer-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(15, 23, 42, 0.4);
+    z-index: 1040;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.25s ease, visibility 0.25s ease;
+  }
+
+    .td-drawer-backdrop.active {
+      opacity: 1;
+      visibility: visible;
+    }
+
+  /* Drawer Container */
+  .td-drawer-container {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 480px;
+    max-width: 90vw;
+    height: 100vh;
+    background: #ffffff;
+    z-index: 1050;
+    box-shadow: -4px 0 20px rgba(0, 0, 0, 0.15);
+    transform: translateX(100%);
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+    .td-drawer-container.active {
+      transform: translateX(0);
+    }
+
+  #tdTicketDrawerContent {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Drawer Sub-components Styling */
+  .td-drawer-header {
+    padding: 16px 20px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+  }
+
+  .td-drawer-close {
+    background: none;
+    border: none;
+    font-size: 24px;
+    line-height: 1;
+    color: #64748b;
+    cursor: pointer;
+    padding: 0 4px;
+    transition: color 0.15s;
+  }
+
+    .td-drawer-close:hover {
+      color: #0f172a;
+    }
+
+  .td-drawer-open-btn,
+  .td-drawer-btn {
+    background-color: #584eab !important;
+    color: #ffffff !important;
+    border: none;
+    padding: 7px 15px;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 14px;
+    text-decoration: none !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 2px 4px rgba(88, 78, 171, 0.25);
+    transition: all 0.2s ease;
+    cursor: pointer;
+  }
+
+    .td-drawer-open-btn:hover,
+    .td-drawer-btn:hover {
+      background-color: #454899 !important;
+      color: #ffffff !important;
+      box-shadow: 0 4px 8px rgba(88, 78, 171, 0.35);
+    }
+
+    .td-drawer-btn.secondary {
+      background-color: #ffffff !important;
+      color: #334155 !important;
+      border: 1px solid #cbd5e1 !important;
+      box-shadow: none;
+    }
+
+      .td-drawer-btn.secondary:hover {
+        background-color: #f8fafc !important;
+        color: #0f172a !important;
+        border-color: #94a3b8 !important;
+      }
+
+  .td-drawer-body {
+    padding: 16px 20px 30px 20px;
+    flex: 1;
+    overflow-y: auto !important;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: #f8fafc;
+  }
+
+  .td-drawer-card {
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+
+  .td-drawer-card-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #333333;
+    text-transform: none !important;
+    letter-spacing: normal;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .td-drawer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+  }
+
+  .td-drawer-prop {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .td-prop-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #64748b;
+  }
+
+  .td-prop-val {
+    font-size: 14px;
+    font-weight: 700;
+    color: #1e293b;
+  }
+
+  .td-drawer-spinner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #454899;
+    gap: 12px;
+  }
+</style>
+
+<!-- QUICK COMMENT MODAL -->
+<div id="tdQuickCommentModal" class="modal fade" tabindex="-1" role="dialog" style="z-index: 1060;">
+  <div class="modal-dialog" role="document" style="margin-top: 100px; max-width: 500px;">
+    <div class="modal-content" style="border-radius: 10px; border: 1px solid #454899; box-shadow: 0 5px 20px rgba(0,0,0,0.2);">
+      <div class="modal-header" style="background: #584eab; border-bottom: 1px solid #454899; border-radius: 10px 10px 0 0; padding: 14px 18px;">
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color: #ffffff; opacity: 1;"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0;">
+          Add Comment - <span id="modalTicketIdTitle" style="color: #ffffff;"></span>
+        </h4>
+      </div>
+      <div class="modal-body" style="padding: 18px;">
+        <input type="hidden" id="modalTicketId" value="" />
+        <div class="form-group" style="margin-bottom: 8px;">
+          <label for="modalCommentInput" style="font-size: 14px; font-weight: 600; color: #333333; margin-bottom: 6px;">Comment <span style="color:#ef4444;">*</span></label>
+          <textarea id="modalCommentInput" class="form-control" rows="4" style="border: 1px solid #454899 !important; border-radius: 8px; font-size: 14px; color: #333333; resize: vertical;" placeholder="Type your comment or update here..."></textarea>
+        </div>
+        <div id="modalCommentMsg" style="font-size: 13px; font-weight: 600; min-height: 18px;"></div>
+      </div>
+      <div class="modal-footer" style="background: #f8fafc; border-top: 1px solid var(--border-color); border-radius: 0 0 10px 10px; padding: 10px 18px;">
+        <button type="button" class="btn btn-default" data-dismiss="modal" style="border-radius: 6px; font-weight: 600;">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="submitModalComment()" style="background-color: #584eab !important; border: none; border-radius: 6px; font-weight: 600; padding: 6px 18px;">
+          <i class="fa fa-paper-plane"></i> Submit Comment
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- STOP TASK REMARK MODAL -->
+<div id="tdStopTaskModal" class="modal fade" tabindex="-1" role="dialog" style="z-index: 1070;">
+  <div class="modal-dialog" role="document" style="margin-top: 100px; max-width: 480px;">
+    <div class="modal-content" style="border-radius: 10px; border: 1px solid #454899; box-shadow: 0 5px 20px rgba(0,0,0,0.2);">
+      <div class="modal-header" style="background: #584eab; border-bottom: 1px solid #454899; border-radius: 10px 10px 0 0; padding: 14px 18px;">
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color: #ffffff; opacity: 1;"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0;">
+          Stop Task Remark - #<span id="stopModalTicketIdTitle" style="color: #ffffff;"></span>
+        </h4>
+      </div>
+      <div class="modal-body" style="padding: 18px;">
+        <input type="hidden" id="stopModalTicketId" value="" />
+        <div class="form-group" style="margin-bottom: 8px;">
+          <label for="stopModalRemarkInput" style="font-size: 14px; font-weight: 600; color: #333333; margin-bottom: 6px;">Remark / Summary <span style="color:#ef4444;">*</span></label>
+          <textarea id="stopModalRemarkInput" class="form-control" rows="3" style="border: 1px solid #454899 !important; border-radius: 8px; font-size: 14px; color: #333333; resize: vertical;" placeholder="Enter remark to stop the task..."></textarea>
+        </div>
+        <div id="stopModalMsg" style="font-size: 13px; font-weight: 600; min-height: 18px;"></div>
+      </div>
+      <div class="modal-footer" style="background: #f8fafc; border-top: 1px solid var(--border-color); border-radius: 0 0 10px 10px; padding: 10px 18px;">
+        <button type="button" class="btn btn-default" data-dismiss="modal" style="border-radius: 6px; font-weight: 600;">Cancel</button>
+        <button type="button" class="btn btn-danger" onclick="submitStopTaskFromDrawer()" style="background-color: #ef4444 !important; border: none; border-radius: 6px; font-weight: 600; padding: 6px 18px;">
+          <i class="fa fa-stop-circle"></i> Stop Task
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TASK DURATION MODAL (SHADCN STYLE) FOR DRAWER -->
+<div id="tdTaskDurationModal" class="modal fade" tabindex="-1" role="dialog" style="z-index: 1080;">
+  <div class="modal-dialog" role="document" style="margin-top: 120px; max-width: 360px;">
+    <div class="modal-content" style="border-radius: 14px; border: 1px solid #E2E8F0; box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(15, 23, 42, 0.06); background: #FFFFFF; padding: 20px;">
+      <input type="hidden" id="drawerDurationTicketId" value="" />
+      <h4 style="font-size: 16px; font-weight: 700; color: #0F172A; margin: 0 0 16px 0; letter-spacing: -0.01em;">Task Duration</h4>
+
+      <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 16px; margin-bottom: 16px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="width: 38px; height: 38px; border-radius: 8px; background: #FFFFFF; border: 1px solid #E2E8F0; display: inline-flex; align-items: center; justify-content: center; color: #475569; flex-shrink: 0;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #64748B;">Estimated Duration</span>
+            <span id="drawerDurationDisplayLabel" style="font-size: 20px; font-weight: 800; color: #0F172A; line-height: 1.2; letter-spacing: -0.02em;">2h 30m</span>
+            <span style="font-size: 12px; color: #94A3B8;">Planned time</span>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #CBD5E1;">
+          <div style="flex: 1; display: flex; flex-direction: column; gap: 4px;">
+            <label style="font-size: 11px; font-weight: 600; color: #64748B; margin: 0;">Hours (0 - 50)</label>
+            <input type="number" id="drawerDurationHours" min="0" max="50" value="2" style="height: 34px; width: 100%; border: 1px solid #CBD5E1; border-radius: 6px; padding: 0 8px; font-size: 13px; font-weight: 600; color: #0F172A; background: #FFFFFF; outline: none; box-sizing: border-box;" onkeydown="if(event.key==='-'||event.key==='+'||event.key==='e'||event.key==='E'||event.key==='.') event.preventDefault();" oninput="updateDrawerDurationDisplay();" onblur="if(this.value===''){this.value=0;updateDrawerDurationDisplay();}" />
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; gap: 4px;">
+            <label style="font-size: 11px; font-weight: 600; color: #64748B; margin: 0;">Minutes (0 - 59)</label>
+            <input type="number" id="drawerDurationMinutes" min="0" max="59" step="5" value="30" style="height: 34px; width: 100%; border: 1px solid #CBD5E1; border-radius: 6px; padding: 0 8px; font-size: 13px; font-weight: 600; color: #0F172A; background: #FFFFFF; outline: none; box-sizing: border-box;" onkeydown="if(event.key==='-'||event.key==='+'||event.key==='e'||event.key==='E'||event.key==='.') event.preventDefault();" oninput="updateDrawerDurationDisplay();" onblur="if(this.value===''){this.value=0;updateDrawerDurationDisplay();}" />
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px;">
+        <button type="button" class="btn btn-default btn-xs" style="padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 6px;" onclick="setDrawerDurationValues(0, 30)">30m</button>
+        <button type="button" class="btn btn-default btn-xs" style="padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 6px;" onclick="setDrawerDurationValues(1, 0)">1h</button>
+        <button type="button" class="btn btn-default btn-xs" style="padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 6px;" onclick="setDrawerDurationValues(2, 30)">2h 30m</button>
+        <button type="button" class="btn btn-default btn-xs" style="padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 6px;" onclick="setDrawerDurationValues(4, 0)">4h</button>
+        <button type="button" class="btn btn-default btn-xs" style="padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 6px;" onclick="setDrawerDurationValues(8, 0)">8h</button>
+      </div>
+
+      <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
+        <button type="button" class="btn btn-default btn-sm" data-dismiss="modal" style="border-radius: 6px; font-weight: 600;">Cancel</button>
+        <button type="button" id="btnSaveDrawerDuration" onclick="submitDrawerDurationAndStart()" style="padding: 6px 16px; font-size: 13px; font-weight: 700; color: #DC2626; background: #FFFFFF; border: 1px solid #DC2626; border-radius: 6px; cursor: pointer; transition: all 0.15s ease;">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="text/javascript">
+    window.openTicketDrawer = function (ticketId) {
+        var $drawer = $('#tdTicketDrawer');
+        var $backdrop = $('#tdTicketDrawerBackdrop');
+        var $content = $('#tdTicketDrawerContent');
+
+        // Clear existing ticker
+        if (window.drawerTimerInterval) {
+            clearInterval(window.drawerTimerInterval);
+            window.drawerTimerInterval = null;
+        }
+
+        // Render loading state
+        $content.html(
+            '<div class="td-drawer-spinner">' +
+                '<i class="fa fa-spinner fa-spin" style="font-size: 32px;"></i>' +
+                '<span style="font-weight: 600; font-size: 14px;">Loading ticket details...</span>' +
+            '</div>'
+        );
+
+        $backdrop.addClass('active');
+        $drawer.addClass('active');
+
+        // Fetch quick details via AJAX
+        var fromList = '@ViewBag.FromList';
+        var url = '@Url.Action("QuickDetails", "TicketCenter")' + '?id=' + ticketId + '&FromList=' + encodeURIComponent(fromList);
+
+        $.ajax({
+            url: url,
+            type: 'GET',
+            success: function (html) {
+                $content.html(html);
+                initDrawerTimer();
+            },
+            error: function () {
+                $content.html(
+                    '<div class="td-drawer-spinner" style="color: #ef4444;">' +
+                        '<i class="fa fa-exclamation-triangle" style="font-size: 32px;"></i>' +
+                        '<span style="font-weight: 600;">Failed to load ticket details.</span>' +
+                    '</div>'
+                );
+            }
+        });
+    };
+
+    window.closeTicketDrawer = function () {
+        if (window.drawerTimerInterval) {
+            clearInterval(window.drawerTimerInterval);
+            window.drawerTimerInterval = null;
+        }
+        $('#tdTicketDrawer').removeClass('active');
+        $('#tdTicketDrawerBackdrop').removeClass('active');
+        $('#ticketList .table tbody tr').removeClass('td-selected-row');
+    };
+
+    function initDrawerTimer() {
+        var $timer = $('#drawerTaskTimer');
+        if ($timer.length) {
+            var seconds = parseInt($timer.attr('data-initial-seconds')) || 0;
+            window.drawerTimerInterval = setInterval(function () {
+                seconds++;
+                var hrs = Math.floor(seconds / 3600);
+                var mins = Math.floor((seconds % 3600) / 60);
+                var secs = seconds % 60;
+                var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+                $timer.text(pad(hrs) + ':' + pad(mins) + ':' + pad(secs));
+            }, 1000);
+        }
+    }
+
+    window.startTaskRunFromDrawer = function (ticketId, estimatedDuration) {
+        var postData = { ticketId: ticketId };
+        if (typeof estimatedDuration !== 'undefined' && estimatedDuration !== null) {
+            postData.estimatedDuration = estimatedDuration;
+        }
+
+        $.post('@Url.Action("StartTask", "Ticket")', postData, function (res) {
+            if (res && res.success) {
+                if (typeof window.openTicketDrawer === 'function') {
+                    window.openTicketDrawer(ticketId);
+                }
+            } else if (res && res.requireEstimate) {
+                openDrawerDurationModal(ticketId);
+            } else {
+                alert((res && res.message) ? res.message : "Failed to start task.");
+            }
+        });
+    };
+
+    window.openDrawerDurationModal = function (ticketId) {
+        $('#drawerDurationTicketId').val(ticketId);
+        setDrawerDurationValues(2, 30);
+        $('#tdTaskDurationModal').modal('show');
+    };
+
+    window.setDrawerDurationValues = function (h, m) {
+        $('#drawerDurationHours').val(h);
+        $('#drawerDurationMinutes').val(m);
+        updateDrawerDurationDisplay();
+    };
+
+    window.updateDrawerDurationDisplay = function () {
+        var $h = $('#drawerDurationHours');
+        var $m = $('#drawerDurationMinutes');
+        var hRaw = $h.val();
+        var mRaw = $m.val();
+        var h = parseInt(hRaw, 10);
+        var m = parseInt(mRaw, 10);
+
+        if (isNaN(h) || h < 0) {
+            h = 0;
+            if (hRaw !== '' && hRaw !== undefined) $h.val(0);
+        } else if (h > 50) {
+            h = 50;
+            $h.val(50);
+        }
+
+        if (isNaN(m) || m < 0) {
+            m = 0;
+            if (mRaw !== '' && mRaw !== undefined) $m.val(0);
+        } else if (m > 59) {
+            m = 59;
+            $m.val(59);
+        }
+
+        var text = '';
+        if (h > 0 && m > 0) {
+            text = h + 'h ' + m + 'm';
+        } else if (h > 0) {
+            text = h + 'h';
+        } else if (m > 0) {
+            text = m + 'm';
+        } else {
+            text = '0h';
+        }
+        $('#drawerDurationDisplayLabel').text(text);
+    };
+
+    window.submitDrawerDurationAndStart = function () {
+        var ticketId = $('#drawerDurationTicketId').val();
+        var h = parseInt($('#drawerDurationHours').val(), 10) || 0;
+        var m = parseInt($('#drawerDurationMinutes').val(), 10) || 0;
+        if (h < 0) h = 0;
+        if (h > 50) h = 50;
+        if (m < 0) m = 0;
+        if (m > 59) m = 59;
+        var totalHours = h + (m / 60.0);
+
+        if (totalHours <= 0) {
+            alert('Please enter a duration greater than 0.');
+            return;
+        }
+
+        if (totalHours > 50) {
+            alert('Estimated duration cannot exceed 50 hours.');
+            $('#drawerDurationHours').val(50);
+            $('#drawerDurationMinutes').val(0);
+            updateDrawerDurationDisplay();
+            return;
+        }
+
+        var $btn = $('#btnSaveDrawerDuration');
+        $btn.prop('disabled', true).text('Saving...');
+
+        startTaskRunFromDrawer(ticketId, totalHours);
+        setTimeout(function () {
+            $btn.prop('disabled', false).text('Save');
+            $('#tdTaskDurationModal').modal('hide');
+        }, 500);
+    };
+
+    window.stopTaskRunFromDrawer = function (ticketId) {
+        $('#stopModalTicketId').val(ticketId);
+        $('#stopModalTicketIdTitle').text(ticketId);
+        $('#stopModalRemarkInput').val('');
+        $('#stopModalMsg').text('');
+        $('#tdStopTaskModal').modal('show');
+    };
+
+    window.submitStopTaskFromDrawer = function () {
+        var ticketId = $('#stopModalTicketId').val();
+        var remark = $('#stopModalRemarkInput').val();
+        var $msg = $('#stopModalMsg');
+
+        if (!remark || !remark.trim()) {
+            $msg.css('color', '#ef4444').text('Remark is compulsory to stop the task.');
+            return;
+        }
+
+        $msg.css('color', '#584eab').text('Stopping task...');
+
+        $.post('@Url.Action("StopTask", "Ticket")', { ticketId: ticketId, remark: remark }, function (res) {
+            if (res && res.success) {
+                $msg.css('color', '#166534').text('Task stopped successfully!');
+                setTimeout(function () {
+                    $('#tdStopTaskModal').modal('hide');
+                    if (typeof window.openTicketDrawer === 'function') {
+                        window.openTicketDrawer(ticketId);
+                    }
+                }, 400);
+            } else {
+                $msg.css('color', '#ef4444').text((res && res.message) ? res.message : "Failed to stop task.");
+            }
+        });
+    };
+
+    window.openCommentModal = function (ticketId, ticketTitle) {
+        $('#modalTicketId').val(ticketId);
+        $('#modalTicketIdTitle').text(ticketTitle);
+        $('#modalCommentInput').val('');
+        $('#modalCommentMsg').text('');
+        $('#tdQuickCommentModal').modal('show');
+    };
+
+    window.submitModalComment = function () {
+        var ticketId = $('#modalTicketId').val();
+        var comment = $('#modalCommentInput').val();
+        var $msg = $('#modalCommentMsg');
+
+        if (!comment || !comment.trim()) {
+            $msg.css('color', '#ef4444').text('Please enter a comment.');
+            return;
+        }
+
+        $msg.css('color', '#454899').text('Posting comment...');
+
+        $.ajax({
+            url: '@Url.Action("AddQuickComment", "TicketCenter")',
+            type: 'POST',
+            data: { ticketId: ticketId, comment: comment },
+            success: function (res) {
+                if (res && res.success) {
+                    $msg.css('color', '#166534').text('Comment added successfully!');
+                    setTimeout(function () {
+                        $('#tdQuickCommentModal').modal('hide');
+                        if (typeof window.openTicketDrawer === 'function') {
+                            window.openTicketDrawer(ticketId);
+                        }
+                    }, 400);
+                } else {
+                    $msg.css('color', '#ef4444').text(res.message || 'Failed to post comment.');
+                }
+            },
+            error: function () {
+                $msg.css('color', '#ef4444').text('Error submitting comment.');
+            }
+        });
+    };
+
+    // Live Ticket Filtering by Search, Multi-Project Selection, Date Range, Status, Priority, Category & Owner
+    window.applyLiveTicketFilters = function () {
+        var q = ($('#topTicketSearchInput').val() || '').toLowerCase().trim();
+        var listName = ('@Model.CurrentListSetting.ListName' || '').toLowerCase();
+
+        // 1. Projects
+        var totalProj = $('.chk-top-proj-item').length;
+        var checkedProjItems = $('.chk-top-proj-item:checked');
+        var selectedProjects = [];
+        checkedProjItems.each(function () {
+            var pVal = ($(this).data('val') || '').toString().toLowerCase().trim();
+            if (pVal && pVal !== 'all' && pVal !== 'all project') { selectedProjects.push(pVal); }
+        });
+        var hasAllProj = $('.chk-top-proj-all').is(':checked') || checkedProjItems.filter(function() {
+            var v = ($(this).data('val') || '').toString().toLowerCase().trim();
+            return v === 'all' || v === 'all project';
+        }).length > 0;
+        var isAllProj = totalProj === 0 || hasAllProj || selectedProjects.length === 0 || (totalProj > 0 && checkedProjItems.length === totalProj);
+        var isNoneProj = totalProj > 0 && !isAllProj && checkedProjItems.length === 0 && selectedProjects.length === 0;
+
+        // 2. Statuses
+        var totalStatuses = $('.chk-filter-item-TicketStatus').length;
+        var checkedStatuses = $('.chk-filter-item-TicketStatus:checked');
+        var selectedStatuses = [];
+        checkedStatuses.each(function () {
+            var sVal = ($(this).data('val') || '').toString().toLowerCase().trim();
+            if (sVal && sVal !== 'any' && sVal !== 'all' && sVal !== 'all status') { selectedStatuses.push(sVal); }
+        });
+        var hasAnyStatus = $('#chk_all_TicketStatus').is(':checked') || checkedStatuses.filter(function() {
+            var v = ($(this).data('val') || '').toString().toLowerCase().trim();
+            return v === 'any' || v === 'all' || v === 'all status';
+        }).length > 0;
+        var isAllStatus = totalStatuses === 0 || hasAnyStatus || selectedStatuses.length === 0 || (totalStatuses > 0 && checkedStatuses.length === totalStatuses);
+
+        // 3. Priorities
+        var totalPriorities = $('.chk-filter-item-Priority').length;
+        var checkedPriorities = $('.chk-filter-item-Priority:checked');
+        var selectedPriorities = [];
+        checkedPriorities.each(function () {
+            var prVal = ($(this).data('val') || '').toString().toLowerCase().trim();
+            if (prVal && prVal !== 'any' && prVal !== 'all' && prVal !== 'all priorities') { selectedPriorities.push(prVal); }
+        });
+        var hasAnyPriority = $('#chk_all_Priority').is(':checked') || checkedPriorities.filter(function() {
+            var v = ($(this).data('val') || '').toString().toLowerCase().trim();
+            return v === 'any' || v === 'all' || v === 'all priorities';
+        }).length > 0;
+        var isAllPriority = totalPriorities === 0 || hasAnyPriority || selectedPriorities.length === 0 || (totalPriorities > 0 && checkedPriorities.length === totalPriorities);
+
+        // 4. Categories
+        var totalCategories = $('.chk-filter-item-category').length;
+        var checkedCategories = $('.chk-filter-item-category:checked');
+        var selectedCategories = [];
+        checkedCategories.each(function () {
+            var cVal = ($(this).data('val') || '').toString().toLowerCase().trim();
+            if (cVal && cVal !== 'all' && cVal !== 'all category') { selectedCategories.push(cVal); }
+        });
+        var hasAllCategory = $('#chk_all_category').is(':checked') || checkedCategories.filter(function() {
+            var v = ($(this).data('val') || '').toString().toLowerCase().trim();
+            return v === 'all' || v === 'all category';
+        }).length > 0;
+        var isAllCategory = totalCategories === 0 || hasAllCategory || selectedCategories.length === 0 || (totalCategories > 0 && checkedCategories.length === totalCategories);
+
+        // 5. Owners
+        var totalOwners = $('.chk-filter-item-Owner').length;
+        var checkedOwners = $('.chk-filter-item-Owner:checked');
+        var selectedOwners = [];
+        checkedOwners.each(function () {
+            var oVal = ($(this).data('val') || '').toString().toLowerCase().trim();
+            var oText = ($(this).data('text') || $(this).siblings('label').text() || '').toString().toLowerCase().trim();
+            if (oVal && oVal !== 'anyone' && oVal !== 'all') { selectedOwners.push(oVal); }
+            if (oText && oText !== 'anyone' && oText !== 'all' && selectedOwners.indexOf(oText) === -1) { selectedOwners.push(oText); }
+        });
+        var hasAnyoneOwner = $('#chk_all_Owner').is(':checked') || checkedOwners.filter(function() {
+            var v = ($(this).data('val') || '').toString().toLowerCase().trim();
+            return v === 'anyone' || v === 'all';
+        }).length > 0;
+        var isAllOwner = totalOwners === 0 || hasAnyoneOwner || selectedOwners.length === 0 || (totalOwners > 0 && checkedOwners.length === totalOwners);
+
+        // 5.1 Assigned To
+        var totalAssigned = $('.chk-filter-item-AssignedTo').length;
+        var checkedAssigned = $('.chk-filter-item-AssignedTo:checked');
+        var selectedAssigned = [];
+        checkedAssigned.each(function () {
+            var aVal = ($(this).data('val') || '').toString().toLowerCase().trim();
+            var aText = ($(this).data('text') || $(this).siblings('label').text() || '').toString().toLowerCase().trim();
+            if (aVal && aVal !== 'anyone' && aVal !== 'all') { selectedAssigned.push(aVal); }
+            if (aText && aText !== 'anyone' && aText !== 'all' && selectedAssigned.indexOf(aText) === -1) { selectedAssigned.push(aText); }
+        });
+        var hasAnyoneAssigned = $('#chk_all_AssignedTo').is(':checked') || checkedAssigned.filter(function() {
+            var v = ($(this).data('val') || '').toString().toLowerCase().trim();
+            return v === 'anyone' || v === 'all';
+        }).length > 0;
+        var isAllAssigned = totalAssigned === 0 || hasAnyoneAssigned || selectedAssigned.length === 0 || (totalAssigned > 0 && checkedAssigned.length === totalAssigned);
+
+        // 6. Date Range Calculations
+        function pad2(n) { return (n < 10 ? '0' : '') + n; }
+        function toDateStr(d) {
+            return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+        }
+
+        var now = new Date();
+        var todayStr = toDateStr(now);
+
+        var yest = new Date(now);
+        yest.setDate(yest.getDate() - 1);
+        var yestStr = toDateStr(yest);
+
+        var d7 = new Date(now);
+        d7.setDate(d7.getDate() - 7);
+        var d7Str = toDateStr(d7);
+
+        var d30 = new Date(now);
+        d30.setDate(d30.getDate() - 30);
+        var d30Str = toDateStr(d30);
+
+        var d90 = new Date(now);
+        d90.setDate(d90.getDate() - 90);
+        var d90Str = toDateStr(d90);
+
+        var yearStr = now.getFullYear() + '-01-01';
+
+        var $activeDateOpt = $('.date-range-option.active');
+        var activeRange = ($activeDateOpt.attr('data-range') || '').toLowerCase().trim();
+        var activeRangeTitle = ($('#title_DateRange').text() || '').toLowerCase().trim();
+
+        var liveRangeVal = $.trim($('#liveDateRange').val() || '');
+        var liveStartStr = '';
+        var liveEndStr = '';
+        if (liveRangeVal) {
+            var rangeParts = liveRangeVal.split(new RegExp(' — | – | - |—|–| to ', 'i'));
+            if (rangeParts.length === 2) {
+                liveStartStr = $.trim(rangeParts[0]);
+                liveEndStr = $.trim(rangeParts[1]);
+            }
+        }
+
+        var isFilterDate = (liveStartStr && liveEndStr) || (activeRange && activeRange !== 'all' && activeRangeTitle.indexOf('all') === -1);
+
+        // Helper match tester
+        function itemMatchesFilters($el, isKanban) {
+            var elText = $el.text().toLowerCase();
+            if (q && elText.indexOf(q) === -1) {
+                return false;
+            }
+
+            // Match Project
+            if (isNoneProj) {
+                return false;
+            }
+            if (!isAllProj && selectedProjects.length > 0) {
+                var elProj = ($el.attr('data-project') || '').toLowerCase().trim();
+                if (!elProj && !isKanban) {
+                    elProj = $el.find('td').eq(4).text().toLowerCase().trim();
+                }
+                var matchProj = selectedProjects.some(function(p) {
+                    return elProj === p || elProj.indexOf(p) !== -1 || p.indexOf(elProj) !== -1;
+                });
+                if (!matchProj) return false;
+            }
+
+            // Match Status (e.g. MoreInfo, More Info, Active, Resolved, Hold, Closed)
+            if (!isAllStatus && selectedStatuses.length > 0) {
+                var elStatus = ($el.attr('data-ticket-status') || '').toLowerCase().trim();
+                if (!elStatus && !isKanban) {
+                    elStatus = $el.find('td').eq(2).text().toLowerCase().trim();
+                }
+                function normalizeStatus(st) {
+                    if (!st) return '';
+                    st = st.toString().toLowerCase().replace(/[\s\.]+/g, '');
+                    if (st === '0' || st === 'active') return 'active';
+                    if (st === '1' || st === 'moreinfo') return 'moreinfo';
+                    if (st === '2' || st === 'resolved') return 'resolved';
+                    if (st === '3' || st === 'closed') return 'closed';
+                    if (st === '4' || st === 'hold') return 'hold';
+                    if (st === 'live') return 'live';
+                    return st;
+                }
+                var sNorm = normalizeStatus(elStatus);
+                var matchStatus = selectedStatuses.some(function(s) {
+                    return sNorm === normalizeStatus(s) || elStatus === s || elStatus.indexOf(s) !== -1;
+                });
+                if (!matchStatus) return false;
+            }
+
+            // Match Priority
+            if (!isAllPriority && selectedPriorities.length > 0) {
+                var elPriority = ($el.attr('data-priority') || '').toLowerCase().trim();
+                var matchPriority = selectedPriorities.some(function(pr) {
+                    return elPriority === pr || elPriority.indexOf(pr) !== -1;
+                });
+                if (!matchPriority) return false;
+            }
+
+            // Match Category
+            if (!isAllCategory && selectedCategories.length > 0) {
+                var elCategory = ($el.attr('data-category') || '').toLowerCase().trim();
+                var matchCategory = selectedCategories.some(function(cat) {
+                    return elCategory === cat || elCategory.indexOf(cat) !== -1;
+                });
+                if (!matchCategory) return false;
+            }
+
+            // Match Owner
+            if (!isAllOwner && selectedOwners.length > 0) {
+                var elOwner = ($el.attr('data-owner') || '').toLowerCase().trim();
+                var elOwnerId = ($el.attr('data-owner-id') || '').toLowerCase().trim();
+                var matchOwner = (listName === 'mytickets') || selectedOwners.some(function(ow) {
+                    return (elOwner && (elOwner === ow || elOwner.indexOf(ow) !== -1 || ow.indexOf(elOwner) !== -1)) ||
+                           (elOwnerId && (elOwnerId === ow || elOwnerId.indexOf(ow) !== -1 || ow.indexOf(elOwnerId) !== -1));
+                });
+                if (!matchOwner) return false;
+            }
+
+            // Match Assigned To
+            if (!isAllAssigned && selectedAssigned.length > 0) {
+                var elAssigned = ($el.attr('data-assigned') || '').toLowerCase().trim();
+                var elAssignedId = ($el.attr('data-assigned-id') || '').toLowerCase().trim();
+                var matchAssigned = (listName === 'mytickets' || listName === 'assignedtome' || listName === 'unassigned') || selectedAssigned.some(function(as) {
+                    return (elAssigned && (elAssigned === as || elAssigned.indexOf(as) !== -1 || as.indexOf(elAssigned) !== -1)) ||
+                           (elAssignedId && (elAssignedId === as || elAssignedId.indexOf(as) !== -1 || as.indexOf(elAssignedId) !== -1));
+                });
+                if (!matchAssigned) return false;
+            }
+
+            // Match Date
+            if (liveStartStr && liveEndStr) {
+                var elDate = $el.attr('data-live-date') || $el.attr('data-ticket-date') || '';
+                if (!elDate) {
+                    return false;
+                }
+                if (elDate.length >= 10) {
+                    elDate = elDate.substring(0, 10);
+                }
+                if (elDate < liveStartStr || elDate > liveEndStr) {
+                    return false;
+                }
+            } else if (isFilterDate) {
+                var elDate = $el.attr('data-live-date') || $el.attr('data-ticket-date') || $el.attr('data-created-date') || '';
+                if (elDate) {
+                    if (activeRange === '1' || activeRange === 'today' || activeRangeTitle === 'today') {
+                        if (elDate !== todayStr) return false;
+                    } else if (activeRange === 'yesterday' || activeRangeTitle === 'yesterday') {
+                        if (elDate !== yestStr) return false;
+                    } else if (activeRange === '7' || activeRangeTitle.indexOf('7') > -1) {
+                        if (elDate < d7Str || elDate > todayStr) return false;
+                    } else if (activeRange === '30' || activeRangeTitle.indexOf('30') > -1) {
+                        if (elDate < d30Str || elDate > todayStr) return false;
+                    } else if (activeRange === '90' || activeRangeTitle.indexOf('90') > -1) {
+                        if (elDate < d90Str || elDate > todayStr) return false;
+                    } else if (activeRange === '365' || activeRangeTitle.indexOf('year') > -1) {
+                        if (elDate < yearStr || elDate > todayStr) return false;
+                    }
+                }
+            }
+
+            // Match Running Task checkbox (Open Tickets tab)
+            if ($('#chkRunningTaskOnly').length && $('#chkRunningTaskOnly').is(':checked')) {
+                var isRowTaskRunning = $el.attr('data-is-running') === 'true' || $el.hasClass('tr-running-task');
+                if (!isRowTaskRunning) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // 1. Filter Table Rows
+        $('#ticketList .kira-ticket-table tbody tr').each(function () {
+            var $row = $(this);
+            if (itemMatchesFilters($row, false)) {
+                $row.show();
+            } else {
+                $row.hide();
+            }
+        });
+
+        // 2. Filter Kanban Cards
+        $('#ticketKanbanViewCard .kanban-ticket-card').each(function () {
+            var $card = $(this);
+            if (itemMatchesFilters($card, true)) {
+                $card.show();
+            } else {
+                $card.hide();
+            }
+        });
+
+        if (typeof updateKanbanCounts === 'function') {
+            updateKanbanCounts();
+        }
+    };
+
+    // View Mode Switching (Cards vs Table)
+    window.switchTicketViewMode = function (mode) {
+        if (mode === 'cards') {
+            $('#btnViewCards, #btnViewCardsTop').addClass('active');
+            $('#btnViewTable, #btnViewTableTop').removeClass('active');
+            $('#ticketTableViewCard, .table-card').attr('style', 'display: none !important;');
+            $('#ticketKanbanViewCard, .kanban-board-card').attr('style', 'display: block !important;');
+            $('.ticket-tabs-card, #ticketTabsCard').attr('style', 'display: none !important;');
+            $('#topViewModeToggles').attr('style', 'display: inline-flex !important;');
+            $('#tabViewModeToggles').hide();
+            localStorage.setItem('ticketCenter_viewMode', 'cards');
+            $('#ticketTabNav').hide();
+        } else {
+            $('#btnViewTable, #btnViewTableTop').addClass('active');
+            $('#btnViewCards, #btnViewCardsTop').removeClass('active');
+            $('#ticketKanbanViewCard, .kanban-board-card').attr('style', 'display: none !important;');
+            $('#ticketTableViewCard, .table-card').attr('style', 'display: block !important;');
+            $('.ticket-tabs-card, #ticketTabsCard').removeAttr('style').show();
+            $('#topViewModeToggles').hide();
+            $('#tabViewModeToggles').attr('style', 'display: inline-flex !important;');
+            localStorage.setItem('ticketCenter_viewMode', 'table');
+            $('#ticketTabNav').show();
+        }
+        if (typeof applyLiveTicketFilters === 'function') {
+            applyLiveTicketFilters();
+        }
+        if (typeof initKanbanDragAndDrop === 'function') {
+            initKanbanDragAndDrop();
+        }
+    };
+
+    window.initTicketViewMode = function () {
+        var mode = localStorage.getItem('ticketCenter_viewMode') || 'table';
+        window.switchTicketViewMode(mode);
+    };
+
+    window.updateKanbanCounts = function () {
+        $('.kanban-column').each(function () {
+            var $col = $(this);
+            var visibleCount = $col.find('.kanban-ticket-card:visible').length;
+            $col.find('.kanban-col-count').text(visibleCount);
+
+            var $placeholder = $col.find('.kanban-empty-placeholder');
+            if (visibleCount === 0) {
+                if (!$placeholder.length) {
+                    $col.find('.kanban-cards-container').append(
+                        '<div class="kanban-empty-placeholder"><i class="fa fa-inbox"></i><span>No tickets</span></div>'
+                    );
+                } else {
+                    $placeholder.show();
+                }
+            } else {
+                $placeholder.hide();
+            }
+        });
+    };
+
+    // Smooth, modern HTML5 Kanban Drag and Drop Status Change
+    window.initKanbanDragAndDrop = function () {
+        var $cards = $('.kanban-ticket-card');
+        var $cols = $('.kanban-column');
+        var draggedCard = null;
+        var isDraggingCard = false;
+
+        $cards.attr('draggable', 'true');
+        $cards.off('dragstart.kanban dragend.kanban click.cardClick');
+
+        $cards.on('dragstart.kanban', function (e) {
+            draggedCard = this;
+            isDraggingCard = true;
+            var $card = $(this);
+            var tId = $card.attr('data-ticket-id');
+
+            if (e.originalEvent && e.originalEvent.dataTransfer) {
+                e.originalEvent.dataTransfer.setData('text/plain', tId || '');
+                e.originalEvent.dataTransfer.effectAllowed = 'move';
+            }
+
+            setTimeout(function () {
+                $card.addClass('is-dragging');
+            }, 0);
+        });
+
+        $cards.on('dragend.kanban', function () {
+            $(this).removeClass('is-dragging');
+            $cols.removeClass('drag-over');
+            $('.kanban-drop-placeholder').remove();
+            window.updateKanbanCounts();
+            setTimeout(function () {
+                isDraggingCard = false;
+                draggedCard = null;
+            }, 100);
+        });
+
+        // Click Handler (Navigates to ticket details only when NOT dragging)
+        $cards.on('click.cardClick', function (e) {
+            if (isDraggingCard) return;
+            if ($(e.target).closest('a, button, input, textarea, select').length) {
+                return;
+            }
+            var $link = $(this).find('a.ticket-id-link, a').first();
+            if ($link.length > 0 && $link.attr('href')) {
+                window.location.href = $link.attr('href');
+            } else {
+                var tId = $(this).attr('data-ticket-id');
+                if (tId) {
+                    window.location.href = '@Url.Action("Index", "Ticket", new { area = "" })/' + tId;
+                }
+            }
+        });
+
+        // Column Drop Zone Handlers
+        $cols.off('dragover.kanban dragenter.kanban dragleave.kanban drop.kanban');
+
+        $cols.on('dragover.kanban', function (e) {
+            e.preventDefault();
+            if (e.originalEvent && e.originalEvent.dataTransfer) {
+                e.originalEvent.dataTransfer.dropEffect = 'move';
+            }
+            var $col = $(this);
+            $cols.not($col).removeClass('drag-over');
+            $col.addClass('drag-over');
+
+            var $container = $col.find('.kanban-cards-container');
+            if (!draggedCard) return;
+
+            var $placeholder = $('.kanban-drop-placeholder');
+            if (!$placeholder.length) {
+                $placeholder = $('<div class="kanban-drop-placeholder"></div>');
+            }
+
+            var $cardsInCol = $container.find('.kanban-ticket-card:not(.is-dragging)');
+            if ($cardsInCol.length === 0) {
+                $col.find('.kanban-empty-placeholder').hide();
+                $container.prepend($placeholder);
+            } else {
+                var afterElement = getDragAfterElement($container, e.originalEvent.clientY);
+                if (afterElement == null) {
+                    $container.append($placeholder);
+                } else {
+                    $(afterElement).before($placeholder);
+                }
+            }
+        });
+
+        $cols.on('dragenter.kanban', function (e) {
+            e.preventDefault();
+            var $col = $(this);
+            $cols.not($col).removeClass('drag-over');
+            $col.addClass('drag-over');
+        });
+
+        $cols.on('dragleave.kanban', function (e) {
+            var related = e.originalEvent ? e.originalEvent.relatedTarget : null;
+            if (!related || !$.contains(this, related)) {
+                $(this).removeClass('drag-over');
+                window.updateKanbanCounts();
+            }
+        });
+
+        $cols.on('drop.kanban', function (e) {
+            e.preventDefault();
+            var $targetCol = $(this).closest('.kanban-column');
+            $cols.removeClass('drag-over');
+            $('.kanban-drop-placeholder').remove();
+
+            if (!draggedCard || !$targetCol.length) return;
+
+            var $card = $(draggedCard);
+            var $sourceCol = $card.closest('.kanban-column');
+
+            var ticketId = $card.attr('data-ticket-id');
+            var sourceStatus = $sourceCol.data('status');
+            var targetStatus = $targetCol.data('status');
+
+            if (!ticketId || !targetStatus || sourceStatus === targetStatus) {
+                window.updateKanbanCounts();
+                return;
+            }
+
+            if (sourceStatus === 'live') {
+                if (window.Swal) {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Action Not Allowed',
+                        text: 'Live tickets cannot be moved from the Kanban board. Please re-open the ticket from the Ticket Details page.'
+                    });
+                } else {
+                    alert('Live tickets cannot be moved from the Kanban board. Please re-open the ticket from the Ticket Details page.');
+                }
+                window.updateKanbanCounts();
+                return;
+            }
+
+            var $targetContainer = $targetCol.find('.kanban-cards-container');
+            var $originalParent = $sourceCol.find('.kanban-cards-container');
+            var $originalNext = $card.next();
+
+            // Optimistic move: prepend if target column has no cards, else append
+            var $existingTargetCards = $targetContainer.find('.kanban-ticket-card:not(.is-dragging)');
+            if ($existingTargetCards.length === 0) {
+                $targetContainer.prepend($card);
+            } else {
+                $targetContainer.append($card);
+            }
+            $card.hide().fadeIn(200);
+            $card.attr('data-ticket-status', targetStatus);
+
+            window.updateKanbanCounts();
+
+            // Perform server status update
+            var token = $('input[name="__RequestVerificationToken"]').first().val();
+            $.ajax({
+                url: '@Url.Action("ChangeKanbanStatus", "TicketActivity")',
+                type: 'POST',
+                data: {
+                    ticketId: ticketId,
+                    newStatus: targetStatus,
+                    __RequestVerificationToken: token
+                },
+                success: function (res) {
+                    if (res && res.success) {
+                        if (window.Swal) {
+                            var statusLabel = getStatusLabelText(targetStatus);
+                            Swal.fire({
+                                toast: true,
+                                position: 'top-end',
+                                icon: 'success',
+                                title: 'Ticket #' + ticketId + ' status updated to ' + statusLabel,
+                                showConfirmButton: false,
+                                timer: 2000,
+                                backdrop: false
+                            });
+                        }
+                    } else {
+                        // Revert optimistic move on error
+                        if ($originalNext.length) {
+                            $originalNext.before($card);
+                        } else {
+                            $originalParent.append($card);
+                        }
+                        $card.attr('data-ticket-status', sourceStatus);
+                        window.updateKanbanCounts();
+
+                        var errorMsg = (res && res.message) ? res.message : 'Failed to update ticket status.';
+                        if (window.Swal) {
+                            Swal.fire({
+                                icon: 'error',
+                                title: 'Status Change Blocked',
+                                text: errorMsg
+                            });
+                        } else {
+                            alert(errorMsg);
+                        }
+                    }
+                },
+                error: function () {
+                    // Revert optimistic move on network error
+                    if ($originalNext.length) {
+                        $originalNext.before($card);
+                    } else {
+                        $originalParent.append($card);
+                    }
+                    $card.attr('data-ticket-status', sourceStatus);
+                    window.updateKanbanCounts();
+
+                    if (window.Swal) {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Network Error',
+                            text: 'Failed to connect to server to update status.'
+                        });
+                    }
+                }
+            });
+        });
+    };
+
+    function getDragAfterElement($container, y) {
+        var draggableElements = $container.find('.kanban-ticket-card:not(.is-dragging)').toArray();
+
+        return draggableElements.reduce(function (closest, child) {
+            var box = child.getBoundingClientRect();
+            var offset = y - box.top - box.height / 2;
+            if (offset < 0 && offset > closest.offset) {
+                return { offset: offset, element: child };
+            } else {
+                return closest;
+            }
+        }, { offset: Number.NEGATIVE_INFINITY }).element;
+    }
+
+    function getStatusLabelText(statusKey) {
+        if (!statusKey) return '';
+        var k = statusKey.toLowerCase();
+        if (k === 'active') return 'Active';
+        if (k === 'hold') return 'Hold';
+        if (k === 'moreinfo') return 'More Info.';
+        if (k === 'closed') return 'Closed';
+        if (k === 'resolved') return 'Resolved';
+        return statusKey;
+    }
+
+    // Real-time Search Tickets Input Filter
+    $(document).off('keyup input', '#topTicketSearchInput').on('keyup input', '#topTicketSearchInput', function () {
+        applyLiveTicketFilters();
+    });
+
+    // Top Project Dropdown Toggle
+    $(document).off('click.projDropdown', '#topProjectDropdownBtn').on('click.projDropdown', '#topProjectDropdownBtn', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var isOpen = $('.top-project-dropdown-wrapper').hasClass('open');
+        $('.filter-multiselect-container, .top-project-dropdown-wrapper').removeClass('open');
+        if (!isOpen) {
+            $('.top-project-dropdown-wrapper .txt-proj-search').val('');
+            $('.top-project-dropdown-wrapper .top-project-item').show();
+            $('.top-project-dropdown-wrapper').addClass('open');
+            setTimeout(function () {
+                $('.top-project-dropdown-wrapper .txt-proj-search').focus();
+            }, 50);
+        }
+    });
+
+    // Prevent clicks inside top project menu from closing it
+    $(document).off('click.projMenu', '.top-project-menu').on('click.projMenu', '.top-project-menu', function (e) {
+        e.stopPropagation();
+    });
+
+    // Real-time search inside project dropdown
+    $(document).off('keyup input', '.txt-proj-search').on('keyup input', '.txt-proj-search', function () {
+        var searchVal = $.trim($(this).val()).toLowerCase();
+        $('.top-proj-items-scroll .top-project-item').each(function () {
+            var text = $(this).text().toLowerCase();
+            if (text.indexOf(searchVal) !== -1) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    });
+
+    // Click anywhere on project item row toggles checkbox
+    $(document).off('click.topProjItemRow', '.top-project-menu .top-project-item')
+               .on('click.topProjItemRow', '.top-project-menu .top-project-item', function (e) {
+        if ($(e.target).is('input[type="checkbox"]') || $(e.target).is('label')) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var $chk = $(this).find('input[type="checkbox"]');
+        $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+    });
+
+    // Master All Project Checkbox
+    $(document).off('change.topProjAll', '.chk-top-proj-all')
+               .on('change.topProjAll', '.chk-top-proj-all', function () {
+        var isChecked = $(this).is(':checked');
+        $('.chk-top-proj-item').prop('checked', isChecked);
+        updateTopProjectSelection();
+    });
+
+    // Item Project Checkbox
+    $(document).off('change.topProjItem', '.chk-top-proj-item')
+               .on('change.topProjItem', '.chk-top-proj-item', function () {
+        var total = $('.chk-top-proj-item').length;
+        var checkedCount = $('.chk-top-proj-item:checked').length;
+        $('.chk-top-proj-all').prop('checked', total > 0 && total === checkedCount);
+        updateTopProjectSelection();
+    });
+
+    // Update Top Project Selection Label & Live Table Filter & Debounced Server Project Update
+    var topProjectAjaxTimer = null;
+    window.updateTopProjectSelection = function () {
+        var total = $('.chk-top-proj-item').length;
+        var checkedItems = $('.chk-top-proj-item:checked');
+        var $allChk = $('.chk-top-proj-all');
+        var isAll = $allChk.is(':checked') || (total > 0 && checkedItems.length === total);
+
+        if (isAll) {
+            $allChk.prop('checked', true);
+            $('.chk-top-proj-item').prop('checked', true);
+            $('#topProjectSelectedVal').text('All Project');
+        } else if (checkedItems.length === 0) {
+            $allChk.prop('checked', false);
+            $('#topProjectSelectedVal').text('None');
+        } else {
+            $allChk.prop('checked', false);
+            if (checkedItems.length === 1) {
+                $('#topProjectSelectedVal').text(checkedItems.first().data('val') || checkedItems.first().next('label').text().trim());
+            } else {
+                $('#topProjectSelectedVal').text(checkedItems.length + ' Selected');
+            }
+        }
+
+        if (typeof applyLiveTicketFilters === 'function') {
+            applyLiveTicketFilters();
+        }
+
+        if (topProjectAjaxTimer) {
+            clearTimeout(topProjectAjaxTimer);
+        }
+        topProjectAjaxTimer = setTimeout(function () {
+            var selectedIds = [];
+            if (isAll) {
+                selectedIds.push(0);
+            } else if (checkedItems.length === 0) {
+                selectedIds.push(-1); // None selected
+            } else {
+                checkedItems.each(function () {
+                    var id = $(this).data('id');
+                    if (id) {
+                        selectedIds.push(id);
+                    }
+                });
+            }
+
+            var projectIdsStr = selectedIds.join(',');
+            $.ajax({
+                url: '@Url.Action("ChangeProjects", "Navigation")',
+                type: 'POST',
+                data: { projectIds: projectIdsStr },
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                success: function () {
+                    if (typeof submitFilterFormAjax === 'function') {
+                        submitFilterFormAjax();
+                    } else {
+                        window.location.reload();
+                    }
+                }
+            });
+        }, 350);
+    };
+
+    // Close dropdown when clicking outside
+    $(document).off('click.closeTopProj').on('click.closeTopProj', function (e) {
+        if (!$(e.target).closest('.top-project-dropdown-wrapper').length) {
+            $('.top-project-dropdown-wrapper').removeClass('open');
+        }
+    });
+
+    // Close drawer on Escape key press
+    $(document).off('keyup.ticketDrawer').on('keyup.ticketDrawer', function (e) {
+        if (e.key === "Escape" || e.keyCode === 27) {
+            if ($('#tdTicketDrawer').hasClass('active')) {
+                closeTicketDrawer();
+            }
+        }
+    });
+
+    // TODO : Added By Vishnu (01-10-2026)
+    // Admin Hard Delete Ticket Handler
+    window.deleteTicketAdmin = function (ticketId, ticketTitle) {
+        var displayTitle = ticketTitle ? (' "' + ticketTitle + '"') : '';
+        var confirmMsg = 'Are you sure you want to permanently delete Ticket #' + ticketId + displayTitle + '?\n\nThis action cannot be undone.';
+
+        var doDelete = function () {
+            $.ajax({
+                url: '@Url.Action("DeleteTicket", "TicketCenter")',
+                type: 'POST',
+                data: { ticketId: ticketId },
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                success: function (res) {
+                    if (res && res.success) {
+                        if (typeof Swal !== 'undefined') {
+                            Swal.fire({
+                                icon: 'success',
+                                title: 'Deleted!',
+                                text: res.message || ('Ticket #' + ticketId + ' has been permanently deleted.'),
+                                timer: 1500,
+                                showConfirmButton: false
+                            });
+                        }
+                        // Refresh the ticket list via ajax or reload
+                        if (typeof submitFilterFormAjax === 'function') {
+                            submitFilterFormAjax();
+                        } else {
+                            window.location.reload();
+                        }
+                    } else {
+                        var errMsg = (res && res.message) ? res.message : 'Failed to delete ticket.';
+                        if (typeof Swal !== 'undefined') {
+                            Swal.fire({ icon: 'error', title: 'Error', text: errMsg });
+                        } else {
+                            alert(errMsg);
+                        }
+                    }
+                },
+                error: function (xhr) {
+                    var errMsg = 'An error occurred while deleting the ticket.';
+                    if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
+                        errMsg = xhr.responseJSON.message;
+                    }
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({ icon: 'error', title: 'Error', text: errMsg });
+                    } else {
+                        alert(errMsg);
+                    }
+                }
+            });
+        };
+
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                title: 'Delete Ticket #' + ticketId + '?',
+                text: 'This will permanently remove ticket' + displayTitle + ' and its history from the database.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#ef4444',
+                cancelButtonColor: '#64748b',
+                confirmButtonText: 'Yes, Delete Permanently',
+                cancelButtonText: 'Cancel'
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    doDelete();
+                }
+            });
+        } else {
+            if (confirm(confirmMsg)) {
+                doDelete();
+            }
+        }
+    };
+
+    // =========================================================================
+    // Dynamic User-Wise Table Column Customizer
+    // =========================================================================
+    var currentTicketUserId = '@currentUserId';
+    var storageKeyColumns = 'kira_ticket_columns_' + (currentTicketUserId || 'default');
+
+    var ALL_CUSTOM_COLUMNS = [
+        @if (isUserAdmin)
+        {
+          <text>{ key: 'action', label: 'ACTION', defaultChecked: true },</text>
+        }
+        { key: 'ticketId', label: 'ID', locked: true, defaultChecked: true },
+        { key: 'title', label: 'TITLE', locked: true, defaultChecked: true },
+        { key: 'project', label: 'PROJECT', defaultChecked: true },
+        { key: 'status', label: 'STATUS', defaultChecked: true },
+        { key: 'owner', label: 'OWNER', defaultChecked: true },
+        { key: 'assigned', label: 'ASSIGNED', defaultChecked: true },
+        { key: 'type', label: 'TYPE', defaultChecked: true },
+        { key: 'category', label: 'CATEGORY', defaultChecked: true },
+        { key: 'priority', label: 'PRIORITY', defaultChecked: true },
+        { key: 'rework', label: 'REWORK', defaultChecked: true },
+        { key: 'targetDate', label: 'LIVE DATE', defaultChecked: true },
+        { key: 'remaningDays', label: '+/- DAYS', defaultChecked: true },
+        @if (showApproxCompDate)
+        {
+          <text>{ key: 'dueDate', label: 'APPROX.COMP.DATE', defaultChecked: true },</text>
+        }
+        { key: 'receivedDate', label: 'RECEIVED DATE', defaultChecked: true },
+        { key: 'approvedTime', label: 'APPROVED TIME', defaultChecked: true }
+    ];
+
+    function getUserColumnSettings() {
+        try {
+            var raw = localStorage.getItem(storageKeyColumns);
+            if (raw) {
+                return JSON.parse(raw);
+            }
+        } catch (e) { }
+        var def = {};
+        ALL_CUSTOM_COLUMNS.forEach(function (c) {
+            def[c.key] = c.defaultChecked !== false;
+        });
+        return def;
+    }
+
+    function saveUserColumnSettings(settings) {
+        try {
+            localStorage.setItem(storageKeyColumns, JSON.stringify(settings));
+        } catch (e) { }
+    }
+
+    window.applyUserCustomColumns = function () {
+        var settings = getUserColumnSettings();
+        var css = '';
+        var lastVisibleCol = null;
+
+        // Clear any leftover inline display styles on table cells from prior jQuery calls
+        $('.kira-ticket-table th.td-col, .kira-ticket-table td.td-col').css('display', '');
+
+        ALL_CUSTOM_COLUMNS.forEach(function (col) {
+            var isVisible = settings[col.key] !== false;
+            if (isVisible) {
+                lastVisibleCol = col.key;
+            } else {
+                css += '.kira-ticket-table th.td-col-' + col.key + ', .kira-ticket-table td.td-col-' + col.key + ' { display: none !important; }\n';
+            }
+        });
+
+        if (lastVisibleCol) {
+            css += '.kira-ticket-table th.td-col-' + lastVisibleCol + ', .kira-ticket-table td.td-col-' + lastVisibleCol + ' { border-right: none !important; }\n';
+        }
+
+        var styleEl = document.getElementById('customColumnsDynamicStyle');
+        if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = 'customColumnsDynamicStyle';
+            document.head.appendChild(styleEl);
+        }
+        styleEl.innerHTML = css;
+    };
+
+    window.renderColumnCustomizerDropdown = function () {
+        var $container = $('#customColumnsItemsList');
+        if (!$container.length) return;
+
+        var settings = getUserColumnSettings();
+        var html = '';
+        var totalCheckable = 0;
+        var checkedCount = 0;
+
+        ALL_CUSTOM_COLUMNS.forEach(function (col) {
+            var isChecked = settings[col.key] !== false;
+            var isLocked = col.locked === true;
+
+            if (!isLocked) {
+                totalCheckable++;
+                if (isChecked) {
+                    checkedCount++;
+                }
+            }
+
+            html += '<div class="checkbox-item ' + (isLocked ? 'locked' : '') + '" data-col-key="' + col.key + '">';
+            html += '  <input type="checkbox" class="chk-column-item" id="chk_col_' + col.key + '" ' + (isChecked ? 'checked="checked"' : '') + ' ' + (isLocked ? 'disabled="disabled"' : '') + ' />';
+            html += '  <label for="chk_col_' + col.key + '">' + col.label + (isLocked ? ' <span style="font-size:11px; color:#94a3b8; font-weight:400;">(Required)</span>' : '') + '</label>';
+            html += '</div>';
+        });
+
+        $container.html(html);
+
+        // Sync Select All checkbox state
+        var isAllColsChecked = totalCheckable > 0 && checkedCount === totalCheckable;
+        $('#chk_columns_select_all').prop('checked', isAllColsChecked);
+
+        // Bind click event on individual column checkbox toggle
+        $container.find('input.chk-column-item').off('change.toggleCol').on('change.toggleCol', function (e) {
+            e.stopPropagation();
+            var $item = $(this).closest('.checkbox-item');
+            var colKey = $item.data('col-key');
+            var isChecked = $(this).is(':checked');
+
+            var currentSettings = getUserColumnSettings();
+            currentSettings[colKey] = isChecked;
+            saveUserColumnSettings(currentSettings);
+
+            // Update Select All checkbox state
+            var currentChecked = 0;
+            ALL_CUSTOM_COLUMNS.forEach(function (c) {
+                if (!c.locked && currentSettings[c.key] !== false) {
+                    currentChecked++;
+                }
+            });
+            $('#chk_columns_select_all').prop('checked', totalCheckable > 0 && currentChecked === totalCheckable);
+
+            window.applyUserCustomColumns();
+        });
+
+        // Click on entire row toggles checkbox (unless locked)
+        $container.find('.checkbox-item').off('click.itemRow').on('click.itemRow', function (e) {
+            if ($(e.target).is('input') || $(this).hasClass('locked')) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            var $chk = $(this).find('input[type="checkbox"]');
+            $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+        });
+    };
+
+    // Select All handler for Columns Customizer
+    $(document).off('change.columnsSelectAll', '#chk_columns_select_all')
+               .on('change.columnsSelectAll', '#chk_columns_select_all', function (e) {
+        e.stopPropagation();
+        var isChecked = $(this).is(':checked');
+        var currentSettings = getUserColumnSettings();
+
+        ALL_CUSTOM_COLUMNS.forEach(function (col) {
+            if (!col.locked) {
+                currentSettings[col.key] = isChecked;
+            }
+        });
+
+        saveUserColumnSettings(currentSettings);
+        window.renderColumnCustomizerDropdown();
+        window.applyUserCustomColumns();
+    });
+
+    $(document).off('click.columnsSelectAllRow', '#item_columns_select_all')
+               .on('click.columnsSelectAllRow', '#item_columns_select_all', function (e) {
+        if ($(e.target).is('input')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var $chk = $('#chk_columns_select_all');
+        $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+    });
+
+    // Search filter for columns
+    $(document).off('input.columnsSearch', '#txtColumnsSearch')
+               .on('input.columnsSearch', '#txtColumnsSearch', function () {
+        var query = ($(this).val() || '').toLowerCase().trim();
+        $('#customColumnsItemsList .checkbox-item').each(function () {
+            var text = $(this).find('label').text().toLowerCase();
+            if (!query || text.indexOf(query) !== -1) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    });
+
+    window.resetUserCustomColumns = function (e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        var def = {};
+        ALL_CUSTOM_COLUMNS.forEach(function (c) {
+            def[c.key] = true;
+        });
+        saveUserColumnSettings(def);
+        $('#txtColumnsSearch').val('');
+        window.renderColumnCustomizerDropdown();
+        window.applyUserCustomColumns();
+    };
+
+    // Explicit click toggle for columns button so it opens cleanly without bootstrap clipping
+    $(document).off('click.toggleCustomCols', '#btnColumnsCustomize')
+               .on('click.toggleCustomCols', '#btnColumnsCustomize', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $wrapper = $('#customColumnsDropdownWrapper');
+        var willOpen = !$wrapper.hasClass('open');
+
+        // Close other dropdowns
+        $('.filter-multiselect-container, .top-project-dropdown-wrapper, .project-dropdown-container, .admin-dropdown-container').removeClass('open');
+
+        if (willOpen) {
+            // Re-render items in case of fresh DOM
+            $('#txtColumnsSearch').val('');
+            window.renderColumnCustomizerDropdown();
+            $wrapper.addClass('open');
+            setTimeout(function () {
+                $('#txtColumnsSearch').focus();
+            }, 50);
+        } else {
+            $wrapper.removeClass('open');
+        }
+    });
+
+    // Close columns dropdown when clicking outside
+    $(document).off('click.closeCustomCols').on('click.closeCustomCols', function (e) {
+        if (!$(e.target).closest('#customColumnsDropdownWrapper').length) {
+            $('#customColumnsDropdownWrapper').removeClass('open');
+        }
+    });
+
+    // Prevent dropdown menu close when clicking inside column list
+    $(document).off('click.customColMenu', '#customColumnsMenu').on('click.customColMenu', '#customColumnsMenu', function (e) {
+        e.stopPropagation();
+    });
+
+    // Initialize custom columns on load
+    window.hookTicketCenterLoader = function () {
+        if (typeof window.ticketCenter === 'undefined' || window.ticketCenter._customColumnsHooked) {
+            return;
+        }
+
+        // Hook beginChangeSort to show overlay without fading table to white
+        if (window.ticketCenter.sorts && typeof window.ticketCenter.sorts.beginChangeSort === 'function') {
+            var origBeginChangeSort = window.ticketCenter.sorts.beginChangeSort;
+            window.ticketCenter.sorts.beginChangeSort = function (event, args) {
+                $('#kiraTableLoadingOverlay').addClass('active');
+                if (typeof origBeginChangeSort === 'function') {
+                    origBeginChangeSort.apply(this, arguments);
+                }
+                // Stop #ticketList from fading out to white
+                $('#ticketList').stop(true, true).css('opacity', 1).show();
+            };
+        }
+
+        // Hook beginChangePage to show overlay without fading table to white
+        if (window.ticketCenter.paging && typeof window.ticketCenter.paging.beginChangePage === 'function') {
+            var origBeginChangePage = window.ticketCenter.paging.beginChangePage;
+            window.ticketCenter.paging.beginChangePage = function (args) {
+                $('#kiraTableLoadingOverlay').addClass('active');
+                if (typeof origBeginChangePage === 'function') {
+                    origBeginChangePage.apply(this, arguments);
+                }
+                // Stop #ticketList from fading out to white
+                $('#ticketList').stop(true, true).css('opacity', 1).show();
+            };
+        }
+
+        // Hook completeChangeList to hide overlay and reapply user custom columns
+        var baseCompleteChangeList = window.ticketCenter.completeChangeList;
+        window.ticketCenter.completeChangeList = function () {
+            $('#kiraTableLoadingOverlay').removeClass('active');
+            if (typeof baseCompleteChangeList === 'function') {
+                baseCompleteChangeList.apply(this, arguments);
+            }
+            if (typeof window.applyUserCustomColumns === 'function') {
+                window.applyUserCustomColumns();
+            }
+        };
+        window.ticketCenter._customColumnsHooked = true;
+    };
+
+    // Initialize custom columns and loader hooks
+    $(document).ready(function () {
+        window.renderColumnCustomizerDropdown();
+        window.applyUserCustomColumns();
+        window.hookTicketCenterLoader();
+    });
+
+    // Also attempt immediate hook if ticketCenter is already present
+    window.hookTicketCenterLoader();
+</script>
+
+<!-- New Ticket Popup Modal -->
+@Html.Partial("_NewTicketModal", Model)

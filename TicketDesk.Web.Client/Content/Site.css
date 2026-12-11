@@ -1,0 +1,1255 @@
+/*
+ TicketDesk - Attribution notice
+ Contributor(s):
+
+      Stephen Redd (https://github.com/stephenredd)
+
+ This file is distributed under the terms of the Microsoft Public 
+ License (Ms-PL). See http://opensource.org/licenses/MS-PL
+ for the complete terms of use. 
+
+ For any distribution that contains code from this file, this notice of 
+ attribution must remain intact, and a copy of the license must be 
+ provided to the recipient.
+
+*/
+@-ms-viewport {
+    width: auto !important
+}
+
+@import url('https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,300..900;1,300..900&display=swap');
+
+* {
+    margin: 0;
+    padding: 0;
+    font-size: 100%;
+    list-style: none;
+    vertical-align: middle
+}
+
+*,
+:after,
+:before {
+    -webkit-box-sizing: border-box;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    text-decoration: inherit
+}
+
+html {
+    outline: none;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%
+}
+
+body {
+    color: var(--black);
+    font: var(--common-text);
+    background: #F8FAFC;
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    width: 100%;
+    overflow-x: hidden;
+}
+
+body,
+html {
+    scrollbar-width: none;
+}
+
+body::-webkit-scrollbar {
+    display: none;
+}
+
+body::-moz-scrollbar {
+    display: none;
+}
+
+svg,
+img {
+    max-width: 100%;
+    display: block
+}
+
+:root {
+    --first-font: "Rubik", sans-serif;
+    --theme-color: #3B7DFD;
+    --btn-color: #3B7DFD;
+    --white: #ffffff;
+    --black: #0f172a;
+    --border-color: #E2E8F0;
+    --gray: #94A3B8;
+    --bg-gray: #F8FAFC;
+    --light-gray: #F1F5F9;
+    --h1: normal 600 70px/1.1 var(--first-font);
+    --h2: normal 600 45px/1.2 var(--first-font);
+    --h3: normal 600 26px/1.1 var(--first-font);
+    --h4: normal 600 22px/1.1 var(--first-font);
+    --h5: normal 600 18px/1.1 var(--first-font);
+    --h6: normal 600 14px/1.1 var(--first-font);
+    --common-text: normal 400 16px/1.4 var(--first-font);
+}
+
+p,
+li,
+ul,
+ol {
+    font: var(--common-text)
+}
+
+h1,
+.h1 {
+    font: var(--h1)
+}
+
+h2,
+.h2 {
+    font: var(--h2)
+}
+
+h3,
+.h3 {
+    font: var(--h3)
+}
+
+h4,
+.h4 {
+    font: var(--h4)
+}
+
+h5,
+.h5 {
+    font: var(--h5)
+}
+
+h6,
+.h6 {
+    font: var(--h6)
+}
+
+
+.form-control,
+input:not([type=submit]):not([type=checkbox]):not([type=radio]),
+select,
+textarea {
+    position: relative;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    display: block;
+    width: 100%;
+    padding: 11px 15px;
+    height: auto;
+    line-height: 1;
+    background-color: #ffffff;
+    font-size: 14px;
+    color: #0f172a;
+    font-family: var(--first-font);
+    outline: none;
+    box-shadow: none;
+    transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+
+.form-control::placeholder,
+input::placeholder,
+textarea::placeholder {
+    color: #94a3b8 !important;
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.form-control:focus,
+input:not([type=submit]):not([type=checkbox]):not([type=radio]):not(.select2-input):not(.select2-focusser):focus,
+select:focus,
+textarea:focus {
+    background-color: #ffffff !important;
+    background: #ffffff !important;
+    border-color: var(--border-color) !important;
+    box-shadow: 0 0 0 3px rgba(74, 67, 236, 0.12) !important;
+    outline: none;
+}
+
+.select2-search {
+    padding: 6px 6px 8px 6px !important;
+    position: relative !important;
+}
+
+    .select2-search:before {
+        content: '' !important;
+        position: absolute !important;
+        left: 16px !important;
+        top: calc(50% - 1px) !important;
+        transform: translateY(-50%) !important;
+        width: 14px !important;
+        height: 14px !important;
+        background-image: url('images/search-icon.png');    
+        background-repeat: no-repeat !important;
+        background-size: 14px 14px !important;
+        pointer-events: none !important;
+        z-index: 10 !important;
+    }
+
+.select2-search input,
+.select2-drop .select2-search input,
+input.select2-input {
+    height: 36px !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 8px !important;
+    font-size: 13px !important;
+    color: #0f172a !important;
+    padding: 4px 10px 4px 32px !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    box-sizing: border-box !important;
+}
+
+.select2-search input:focus,
+.select2-drop .select2-search input:focus {
+    border-color: #3b82f6 !important;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15) !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+}
+
+/* Prevent browser autofill from making inputs blue/grey */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+    -webkit-text-fill-color: #0f172a !important;
+    box-shadow: 0 0 0 1000px #ffffff inset !important;
+    background-color: #ffffff !important;
+    transition: background-color 5000s ease-in-out 0s !important;
+}
+
+label {
+    display: inline-block;
+    font-size: 14px;
+    font-weight: 500;
+    color: #1e293b;
+    margin-bottom: 6px;
+}
+
+.btn {
+    text-align: center;
+    padding: 14px 30px 12px;
+    font-family: var(--first-font);
+    color: var(--white);
+    background-color: var(--btn-color);
+    -webkit-box-shadow: none;
+    box-shadow: none;
+    outline: none;
+    cursor: pointer;
+    border: 1px solid var(--btn-color);
+    position: relative;
+    border-radius: 8px;
+    text-transform: capitalize;
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 1;
+    display: -webkit-inline-box;
+    display: -ms-inline-flexbox;
+    display: inline-flex;
+    -webkit-box-align: center;
+    -ms-flex-align: center;
+    align-items: center;
+    -webkit-box-pack: center;
+    -ms-flex-pack: center;
+    justify-content: center;
+    -webkit-transition: all ease-in-out .5s;
+    -o-transition: all ease-in-out .5s;
+    transition: all ease-in-out .5s;
+    -webkit-border-radius: 8px;
+    -moz-border-radius: 8px;
+    -ms-border-radius: 8px;
+    -o-border-radius: 8px;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none
+}
+
+.btn svg {
+    -ms-flex-negative: 0;
+    flex-shrink: 0;
+    margin-left: 15px;
+    height: auto;
+    width: 16px
+}
+
+.btn svg path {
+    fill: var(--white);
+    -webkit-transition: all ease-in-out .5s;
+    -o-transition: all ease-in-out .5s;
+    transition: all ease-in-out .5s
+}
+
+.btn:hover,
+.btn:focus {
+    background-color: var(--white);
+    color: var(--theme-color);
+    border-color: var(--theme-color)
+}
+
+.btn:focus svg path,
+.btn:hover svg path {
+    fill: var(--white)
+}
+
+a:focus {
+    outline: none;
+    text-decoration: none;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+/* Set padding to keep content from hitting the edges */
+.body-content {
+    padding-left: 24px;
+    padding-right: 24px;
+}
+
+#main-menu-collapse {
+    padding-right: 0;
+}
+
+#mainNav.navbar-fixed-top {
+    background-color: #fff;
+}
+
+#mainNav.navbar-fixed-top .container-fluid.navbar-default {
+    background-color: #f5f5f5;
+}
+
+
+#mainNav .navbar-brand {
+    width: 90px;
+    background-repeat: no-repeat;
+    background-image: url('Images/kira-logo.png');
+    filter: brightness(0) invert(1);
+    background-size: contain;
+    margin-top: 15px !important;
+    margin-left: 24px;
+}
+
+
+
+.body-content>main {
+    /*min-height: 300px;     */
+    /*    min-height: 670px; As Comment as Edit ticket footer show on main*/
+}
+
+.body-content>footer {
+    height: 30px;
+    border-top: 1px solid #B3CBDF;
+    font-size: 11pt;
+    text-align: center;
+}
+
+/*Bootstrap Extensions*/
+.panel-info {
+    border-color: #584eab9c;
+}
+
+.panel-info>.panel-heading {
+    background: #584eab9c !important;
+    color: #fff;
+}
+
+.form-group-xs .control-label {
+    height: 22px;
+    padding: 1px 3px;
+    font-size: 18px;
+    line-height: 1.2;
+}
+
+.form-group-xs .form-control {
+    height: 32px;
+    padding: 1px 3px;
+    font-size: 15px;
+    line-height: 1.2;
+    border-radius: 8px;
+    width: 115px;
+    border-color: #98599fcf;
+}
+
+select.form-group-xs .form-control {
+    height: 22px;
+    line-height: 18px;
+}
+
+textarea.form-group-xs .form-control,
+select[multiple].form-group-xs .form-control {
+    height: auto;
+}
+
+.form-group-xs .form-control-static {
+    height: 22px;
+    min-height: 20px;
+    padding: 1px 3px;
+    font-size: 18px;
+    line-height: 1.2;
+}
+
+@media (min-width: 768px) {
+    .form-horizontal .form-group-xs .control-label {
+        /* padding-top: 6px;*/
+    }
+}
+
+.wmd-preview {
+    min-height: 250px;
+    overflow: auto;
+}
+
+#wmd-preview-activity.wmd-preview {
+    min-height: 100px;
+    overflow: auto;
+}
+
+#eventPanel dl {
+    margin-left: 15px;
+    margin-bottom: 0;
+}
+
+#eventPanel dl dd {
+    text-indent: 1em;
+    font-family: monospace;
+    font-size: smaller;
+}
+
+/* Set width on the form input elements since they're 100% wide by default */
+
+
+/* styles for validation helpers */
+.field-validation-error {
+    color: #ef4444;
+}
+
+.field-validation-valid {
+    display: none;
+}
+
+input.input-validation-error {
+    border: 1px solid #ef4444;
+}
+
+input[type="checkbox"].input-validation-error {
+    border: 0 none;
+}
+
+.validation-summary-errors {
+    color: #ef4444;
+}
+
+.validation-summary-valid {
+    display: none;
+}
+
+/*Home page*/
+.right-side-box {
+    height: 100%;
+    font-size: 10pt;
+}
+
+.left-side-box {
+    border-right: 1px solid #B3CBDF;
+}
+
+p {
+    padding-left: 2px;
+    padding-right: 2px;
+}
+
+
+/*Ticket Center*/
+#ticketList {
+    width: 100%;
+}
+
+#ticketList table td {
+    white-space: nowrap;
+}
+
+#ticketList table th {
+    white-space: nowrap;
+}
+
+
+#ticketList footer {
+    border: 1px dotted #B3CBDF;
+    -ms-border-bottom-left-radius: 10px;
+    border-bottom-left-radius: 10px;
+    -ms-border-bottom-right-radius: 10px;
+    border-bottom-right-radius: 10px;
+    background-color: #E1EBF2;
+    padding: 0 20px;
+}
+
+#ticketList footer .pagination,
+#userListBody .panel-footer .pagination {
+    margin: 5px 0;
+}
+
+#ticketList .number-select {
+    width: 55px;
+    display: inline-block;
+}
+
+.clickable {
+    cursor: pointer;
+}
+
+.clickable:hover .panel-heading {
+    background-color: rgba(223, 240, 216, 0.4);
+}
+
+/* Due & Overdue subtle indicator */
+.table:not(.kira-ticket-table) .due {
+    color: darkorange;
+}
+
+.table:not(.kira-ticket-table) .overdue {
+    color: red;
+}
+
+.menulist {
+    margin-right: 8px;
+    margin-left: 5px;
+}
+
+.menulist .nav-tabs {
+    border-bottom: 0;
+    margin: 0 5px;
+}
+
+.panel {
+    /*    margin-top: 20px;*/
+    margin-bottom: 0px;
+}
+
+.expanderButton {
+    cursor: pointer;
+    text-align: center;
+    color: #333;
+    background-color: #EBEBEB;
+    border: none;
+    border-bottom-left-radius: 4px;
+}
+
+.expanderButton:hover {
+    background-color: #999999;
+}
+
+
+/* custom inclusion of right, left and below tabs */
+
+.tabs-below {
+    border-top: 0;
+}
+
+.tabs-below>.nav-tabs,
+.tabs-right>.nav-tabs,
+.tabs-left>.nav-tabs {
+    border-bottom: 0;
+    margin-right: 5px;
+    margin-left: 5px;
+}
+
+.tab-content>.tab-pane,
+.pill-content>.pill-pane {
+    display: none;
+}
+
+.tab-content>.active,
+.pill-content>.active {
+    display: block;
+}
+
+.tabs-below>.nav-tabs>li {
+    margin-top: -1px;
+    margin-bottom: 0;
+}
+
+.tabs-below>.nav-tabs>li>a {
+    -webkit-border-radius: 0 0 4px 4px;
+    -moz-border-radius: 0 0 4px 4px;
+    border-radius: 0 0 4px 4px;
+}
+
+.tabs-below>.nav-tabs>li>a:hover,
+.tabs-below>.nav-tabs>li>a:focus {
+    border-top-color: #ddd;
+    border-bottom-color: transparent;
+}
+
+.tabs-below>.nav-tabs>.active>a,
+.tabs-below>.nav-tabs>.active>a:hover,
+.tabs-below>.nav-tabs>.active>a:focus {
+    border-color: transparent #ddd #ddd #ddd;
+}
+
+.tabs-left>.nav-tabs>li,
+.tabs-right>.nav-tabs>li {
+    float: none;
+}
+
+.tabs-left>.nav-tabs>li>a,
+.tabs-right>.nav-tabs>li>a {
+    -moz-min-width: 74px;
+    -ms-min-width: 74px;
+    -o-min-width: 74px;
+    -webkit-min-width: 74px;
+    min-width: 74px;
+    margin-right: 0;
+    margin-bottom: 3px;
+}
+
+.tabs-left>.nav-tabs {
+    float: left;
+    margin-right: 19px;
+    border-right: 1px solid #ddd;
+}
+
+.tabs-left>.nav-tabs>li>a {
+    margin-right: -1px;
+    -webkit-border-radius: 4px 0 0 4px;
+    -moz-border-radius: 4px 0 0 4px;
+    border-radius: 4px 0 0 4px;
+}
+
+.tabs-left>.nav-tabs>li>a:hover,
+.tabs-left>.nav-tabs>li>a:focus {
+    border-color: #eeeeee #dddddd #eeeeee #eeeeee;
+}
+
+.tabs-left>.nav-tabs .active>a,
+.tabs-left>.nav-tabs .active>a:hover,
+.tabs-left>.nav-tabs .active>a:focus {
+    border-color: #ddd transparent #ddd #ddd;
+    *border-right-color: #ffffff;
+}
+
+.tabs-right>.nav-tabs {
+    float: right;
+    margin-left: 19px;
+    border-left: 1px solid #ddd;
+}
+
+.tabs-right>.nav-tabs>li>a {
+    margin-left: -1px;
+    -webkit-border-radius: 0 4px 4px 0;
+    -moz-border-radius: 0 4px 4px 0;
+    border-radius: 0 4px 4px 0;
+}
+
+.tabs-right>.nav-tabs>li>a:hover,
+.tabs-right>.nav-tabs>li>a:focus {
+    border-color: #eeeeee #eeeeee #eeeeee #dddddd;
+}
+
+.tabs-right>.nav-tabs .active>a,
+.tabs-right>.nav-tabs .active>a:hover,
+.tabs-right>.nav-tabs .active>a:focus {
+    border-color: #ddd #ddd #ddd transparent;
+    *border-left-color: #ffffff;
+}
+
+
+
+/* Bootstrap hack to allow for same height columns */
+/* columns of same height styles */
+
+.row-no-padding>[class*="col-"] {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+
+
+.row-full-height {
+    height: 100%;
+}
+
+.col-full-height {
+    height: 100%;
+    vertical-align: middle;
+}
+
+.row-same-height {
+    display: table;
+    /* fix overflow */
+    table-layout: fixed;
+}
+
+.col-xs-height {
+    display: table-cell;
+    float: none !important;
+}
+
+@media only screen and (max-width : 480px) {
+    .pull-left-xs {
+        float: left;
+    }
+}
+
+@media (min-width: 768px) {
+    .col-sm-height {
+        display: table-cell;
+        float: none !important;
+    }
+
+    .pull-right-sm {
+        float: right;
+    }
+}
+
+@media (min-width: 992px) {
+    .col-md-height {
+        display: table-cell;
+        float: none !important;
+    }
+}
+
+@media (min-width: 1200px) {
+    .col-lg-height {
+        display: table-cell;
+        float: none !important;
+    }
+
+    .pull-right-md {
+        float: right;
+    }
+}
+
+.col-top {
+    vertical-align: top;
+}
+
+.col-middle {
+    vertical-align: middle;
+}
+
+.col-bottom {
+    vertical-align: bottom;
+}
+
+
+.dropdown-menu>li>a:hover,
+.dropdown-menu>li>a:focus {
+    background-color: #5b4c9d75;
+}
+
+.btn-sm,
+.btn-group-sm>.btn {
+    font-size: 15px;
+    border-radius: 3px;
+    padding: 2px 8px;
+}
+
+
+
+.navbar-default .navbar-nav>.active>a,
+.navbar-default .navbar-nav>.active>a:hover,
+.navbar-default .navbar-nav>.active>a:focus {
+    background: #847ccb !important;
+    color: #fff;
+    border-radius: 8px;
+    margin-top: 4px;
+    margin-top: 4px;
+}
+
+.nav>li>a:hover,
+.nav>li>a:focus {
+    background: linear-gradient(127deg, #64639f 0%, rgb(69 72 153 / 76%) 100%);
+    color: #fff;
+}
+
+.nav-tabs>li.active>a,
+.nav-tabs>li.active>a:hover,
+.nav-tabs>li.active>a:focus {
+    background: linear-gradient(127deg, #64639f 0%, rgb(69 72 153 / 76%) 100%);
+    color: #fff;
+}
+
+.nav-tabs>li>a {
+    /*font-size: 19px;*/
+    font-weight: bold;
+    border: 1px solid;
+    border-radius: 8px;
+    /*margin-top: 10px;*/
+    margin-right: 8px;
+    border-color: #98599fcf;
+}
+
+/* Legacy table overrides neutralized for modern Kira theme */
+.table>thead>tr>th {
+    background: var(--gray);
+    color: var(--white);
+}
+
+.table-condensed>thead>tr>th,
+.table-condensed>tbody>tr>th,
+.table-condensed>tfoot>tr>th,
+.table-condensed>thead>tr>td,
+.table-condensed>tbody>tr>td,
+.table-condensed>tfoot>tr>td {
+    padding: 12px 14px;
+}
+
+sub,
+sup {
+    color: #fff;
+}
+
+#AssignedTo:disabled {
+    background-color: #5b4c9d75 !important;
+    opacity: 1;
+    -webkit-text-fill-color: #000;
+}
+
+.navbar-default .navbar-nav>.open>a,
+.navbar-default .navbar-nav>.open>a:hover,
+.navbar-default .navbar-nav>.open>a:focus {
+    color: #fff;
+    background: #a0bceba6;
+    border-radius: 8px;
+}
+
+.alert-danger {
+    border-color: #584eab9c;
+    background-color: #fff;
+    color: #1e56b0;
+}
+
+.btn-success {
+    background-color: #1e56b0;
+    border-color: #1e56b0;
+    border-radius: 8px;
+}
+
+body>div>main>div>div>form>div>div.panel-footer>div>a {
+    border: 1px solid #1e56b0;
+    padding: 7px 15px;
+    border-radius: 8px;
+    background: linear-gradient(127deg, #64639f 0%, rgb(69 72 153 / 76%) 100%);
+    color: #fff;
+}
+
+table th img {
+    filter: brightness(0) invert(1);
+}
+
+.pagination>.active>span {
+    background-color: #454899;
+    border-color: #454899;
+}
+
+.table-responsive .fa {
+    color: #454899;
+}
+
+
+
+.panel-success>.panel-heading {
+    background-color: white;
+}
+
+#mainNav>div.container-fluid.navbar-default>div>div.form-group.form-group-sm>div>span>ul {
+    width: 200px;
+}
+
+.note-editor .note-toolbar {
+    background-color: #584eab57 !important;
+}
+
+.group-select-all {
+    accent-color: #584eab9c;
+}
+
+.input-group-btn:last-child>.btn,
+.input-group-btn:last-child>.btn-group {
+    background: #aba2f59c;
+    color: #fff;
+}
+
+.navbar-nav,
+nav navbar-nav navbar-right {
+    margin: 8px 10px;
+}
+
+a.navbar-brand {
+    margin-top: 4px !important;
+}
+
+body {
+    overflow-x: hidden;
+}
+
+.btn-default:hover,
+.btn:focus,
+.btn:active:focus {
+    margin-top: 0px;
+    outline: none;
+}
+
+.navbar-default .navbar-nav>li>a:hover {
+    margin-left: 5px;
+    margin-right: 4px;
+}
+
+.table span a {
+    color: #fff;
+}
+
+.navbar-default .navbar-brand:focus {
+    outline: none;
+}
+
+
+
+#attachmentsPanel>div>div.panel-body>ul>li>a:hover {
+    color: #23527c !important;
+}
+
+
+
+/* ==========================================================================
+   SUPPRESS OLD BOOTSTRAP DATEPICKER (USE CUSTOM DATEPICKER)
+   ========================================================================== */
+.datepicker.dropdown-menu,
+.datepicker.datepicker-dropdown {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+.datepicker-dropdown:before,
+.datepicker-dropdown:after {
+    display: none !important;
+}
+
+.datepicker table {
+    margin: 0 !important;
+    width: 100% !important;
+    border-collapse: separate !important;
+    border-spacing: 0 4px !important;
+}
+
+.datepicker thead tr:first-child {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+    margin-bottom: 18px !important;
+    padding: 0 2px !important;
+}
+
+.datepicker th.datepicker-switch {
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    text-align: left !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    color: #1e293b !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    cursor: pointer !important;
+    letter-spacing: -0.01em !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    height: auto !important;
+    line-height: normal !important;
+}
+
+.datepicker th.datepicker-switch .dp-header-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #1e293b;
+    font-weight: 700;
+    font-size: 16px;
+}
+
+.datepicker th.datepicker-switch .dp-header-pill svg {
+    display: inline-block;
+    margin-top: 1px;
+}
+
+.datepicker th.datepicker-switch:not(:has(.dp-header-pill))::after {
+    content: '' !important;
+    display: inline-block !important;
+    width: 5px !important;
+    height: 5px !important;
+    border-right: 2px solid #64748b !important;
+    border-bottom: 2px solid #64748b !important;
+    transform: rotate(45deg) translateY(-2px) !important;
+    margin-left: 6px !important;
+}
+
+.datepicker th.prev,
+.datepicker th.next {
+    width: 26px !important;
+    height: 26px !important;
+    line-height: 24px !important;
+    border-radius: 6px !important;
+    cursor: pointer !important;
+    transition: all 0.15s ease !important;
+    font-size: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    color: #94a3b8 !important;
+    margin-left: 8px !important;
+    background: transparent !important;
+}
+
+.datepicker th.prev {
+    order: 2 !important;
+}
+
+.datepicker th.next {
+    order: 3 !important;
+}
+
+.datepicker th.prev::before {
+    content: '' !important;
+    display: inline-block !important;
+    width: 7px !important;
+    height: 7px !important;
+    border-left: 1.8px solid #94a3b8 !important;
+    border-bottom: 1.8px solid #94a3b8 !important;
+    transform: rotate(45deg) !important;
+    margin-left: 2px !important;
+}
+
+.datepicker th.next::before {
+    content: '' !important;
+    display: inline-block !important;
+    width: 7px !important;
+    height: 7px !important;
+    border-right: 1.8px solid #94a3b8 !important;
+    border-top: 1.8px solid #94a3b8 !important;
+    transform: rotate(45deg) !important;
+    margin-right: 2px !important;
+}
+
+.datepicker th.prev:hover::before,
+.datepicker th.next:hover::before {
+    border-color: #1e293b !important;
+}
+
+.datepicker thead tr:nth-child(2) {
+    display: table-row !important;
+}
+
+.datepicker th.dow {
+    color: #64748b !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    text-transform: capitalize !important;
+    letter-spacing: 0.01em !important;
+    padding: 4px 0 14px 0 !important;
+    height: 32px !important;
+    line-height: 32px !important;
+    border: none !important;
+    cursor: default !important;
+    text-align: center !important;
+    width: 41px !important;
+}
+
+.datepicker td,
+.datepicker th {
+    text-align: center;
+    box-sizing: border-box;
+}
+
+.datepicker table tr td.day {
+    width: 40px !important;
+    height: 40px !important;
+    line-height: 40px !important;
+    color: #1e293b !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 50% !important;
+    transition: all 0.15s ease !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+}
+
+.datepicker table tr td.day:hover,
+.datepicker table tr td.day.focused {
+    background: #f1f5f9 !important;
+    color: #1e293b !important;
+    border-radius: 50% !important;
+}
+
+.datepicker table tr td.old,
+.datepicker table tr td.new {
+    color: #cbd5e1 !important;
+    font-weight: 400 !important;
+}
+
+.datepicker table tr td.old:hover,
+.datepicker table tr td.new:hover {
+    background: #f8fafc !important;
+    color: #94a3b8 !important;
+    border-radius: 50% !important;
+}
+
+.datepicker table tr td.disabled,
+.datepicker table tr td.disabled:hover {
+    background: none !important;
+    color: #f1f5f9 !important;
+    cursor: not-allowed !important;
+}
+
+.datepicker table tr td.today,
+.datepicker table tr td.today:hover,
+.datepicker table tr td.today.disabled,
+.datepicker table tr td.today.disabled:hover {
+    background-color: #f0f4f8 !important;
+    background-image: none !important;
+    color: #1e293b !important;
+    font-weight: 600 !important;
+    border-radius: 50% !important;
+    border: none !important;
+}
+
+.datepicker table tr td.active,
+.datepicker table tr td.active:hover,
+.datepicker table tr td.active.disabled,
+.datepicker table tr td.active.disabled:hover,
+.datepicker table tr td.active:active,
+.datepicker table tr td.active:hover:active {
+    background-color: #1e293b !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    border-radius: 50% !important;
+    border: none !important;
+    -webkit-box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+    -moz-box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+    box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+}
+
+.datepicker table tr td.range,
+.datepicker table tr td.range:hover,
+.datepicker table tr td.range.disabled,
+.datepicker table tr td.range.disabled:hover {
+    background: #eff4fc !important;
+    color: #1e293b !important;
+    -webkit-border-radius: 0 !important;
+    -moz-border-radius: 0 !important;
+    border-radius: 0 !important;
+}
+
+.datepicker table tr td.range.today,
+.datepicker table tr td.range.today:hover {
+    background-color: #e2ecfa !important;
+    color: #1e293b !important;
+    border-radius: 0 !important;
+}
+
+.datepicker table tr td.selected,
+.datepicker table tr td.selected:hover,
+.datepicker table tr td.selected.disabled,
+.datepicker table tr td.selected.disabled:hover {
+    background-color: #f0f4f8 !important;
+    color: #1e293b !important;
+    border-radius: 50% !important;
+}
+
+.datepicker table tr td span {
+    display: block;
+    width: 23%;
+    height: 48px;
+    line-height: 48px;
+    float: left;
+    margin: 1%;
+    cursor: pointer;
+    -webkit-border-radius: 14px;
+    -moz-border-radius: 14px;
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #334155;
+    transition: all 0.15s ease;
+    text-align: center;
+}
+
+.datepicker table tr td span:hover {
+    background: #f1f5f9;
+    color: #1e293b;
+    font-weight: 600;
+}
+
+.datepicker table tr td span.active,
+.datepicker table tr td span.active:hover {
+    background-color: #1e293b !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    border-radius: 14px !important;
+    box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+}
+
+.datepicker tfoot {
+    border-top: 1px solid #f1f5f9;
+    display: table-footer-group;
+}
+
+.datepicker tfoot tr th {
+    padding: 10px 8px 4px 8px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s ease;
+}
+
+.datepicker tfoot tr th.today {
+    color: #1e293b !important;
+    background-color: #f8fafc !important;
+    border: 1px solid #e2e8f0 !important;
+    margin-top: 8px !important;
+}
+
+.datepicker tfoot tr th.today:hover {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+}
+
+.datepicker tfoot tr th.clear {
+    color: #64748b !important;
+    background-color: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    margin-top: 8px !important;
+}
+
+.datepicker tfoot tr th.clear:hover {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+}

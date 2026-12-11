@@ -1,0 +1,2414 @@
+@using TicketDesk.Localization.Views.Shared
+@using TicketDesk.Web.Identity
+@using Microsoft.AspNet.Identity
+@{ var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+  var currentUserId = User.Identity.IsAuthenticated ? User.Identity.GetUserId() : null; }
+@{ bool isUserAdmin = currentUserId != null && (
+           User.IsInRole("TdAdministrators") ||
+           User.IsInRole("Administrator") ||
+           User.IsInRole("Admin") ||
+           string.Equals(User.Identity.Name, "admin", StringComparison.OrdinalIgnoreCase)
+       ); }
+@{ bool showAdminMenu =
+           currentUserId != null &&
+           (
+               tdAccountManager.HasPermission(currentUserId, "admin", "users", true) ||
+               tdAccountManager.HasPermission(currentUserId, "UserAdministration", "Index", true) ||
+               tdAccountManager.HasPermission(currentUserId, "role", "index", true) ||
+               tdAccountManager.HasPermission(currentUserId, "Role", "Index", true) ||
+               tdAccountManager.HasPermission(currentUserId, "modules", "index", true) ||
+               tdAccountManager.HasPermission(currentUserId, "projectsettings", "index", true) ||
+               tdAccountManager.HasPermission(currentUserId, "ApplicationSettings", "index", true) ||
+               tdAccountManager.HasPermission(currentUserId, "holidaymaster", "index", true) ||
+               // tdAccountManager.HasPermission(currentUserId, "PushNotificationSettings", "index", true) ||
+               // tdAccountManager.HasPermission(currentUserId, "SearchManager", "index", true) ||
+               User.IsInRole("TdAdministrators")
+           ); }
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="msapplication-config" content="none" />
+  <title>
+    @RenderSection("title", required: false)
+  </title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet">
+  @Styles.Render("~/content/styles")
+  @Styles.Render("~/content/datepicker")
+  <link href="~/Content/custom-datepicker.css" rel="stylesheet" type="text/css" />
+  <link href="~/Content/css/ticket-screen-capture.css" rel="stylesheet" type="text/css" />
+  <link href="~/Content/css/ticket-screen-record.css" rel="stylesheet" type="text/css" />
+  @RenderSection("styles", required: false)
+  @Scripts.Render("~/bundles/modernizr")
+  @Scripts.Render("~/bundles/common")
+  @Scripts.Render("~/bundles/datepicker")
+  @{
+    var activeHolidaysList = new List<string>();
+    var userSatPoliciesDict = new Dictionary<string, int>();
+    var userLeavesDict = new Dictionary<string, List<string>>();
+
+    try
+    {
+      var domainCtx = DependencyResolver.Current.GetService<TicketDesk.Domain.TdDomainContext>();
+      if (domainCtx != null)
+      {
+        var holidays = domainCtx.Mst_Holidays.Where(h => h.IsActive).ToList();
+        foreach (var h in holidays)
+        {
+          int daySpan = Math.Max(1, (int)Math.Ceiling(h.Days));
+          for (int i = 0; i < daySpan; i++)
+          {
+            var dateStr = h.HolidayDate.Date.AddDays(i).ToString("dd/MM/yyyy");
+            var dateStrISO = h.HolidayDate.Date.AddDays(i).ToString("yyyy-MM-dd");
+            if (!activeHolidaysList.Contains(dateStr)) { activeHolidaysList.Add(dateStr); }
+            if (!activeHolidaysList.Contains(dateStrISO)) { activeHolidaysList.Add(dateStrISO); }
+          }
+        }
+
+        var userSettings = domainCtx.Set<TicketDesk.Domain.Model.UserSetting>().ToList();
+        var userMgr = DependencyResolver.Current.GetService<TicketDesk.Web.Identity.TicketDeskUserManager>();
+        List<TicketDesk.Web.Identity.Model.TicketDeskUser> usersList = null;
+        if (userMgr != null && userMgr.Users != null)
+        {
+          usersList = userMgr.Users.ToList();
+        }
+        if (usersList == null || usersList.Count == 0)
+        {
+          using (var idCtx = new TicketDesk.Web.Identity.TdIdentityContext())
+          {
+            usersList = idCtx.Users.ToList();
+          }
+        }
+
+        foreach (var s in userSettings)
+        {
+          if (!string.IsNullOrWhiteSpace(s.UserId))
+          {
+            int mode = s.SatOffMode.HasValue ? (int)s.SatOffMode.Value : 2;
+            var uid = s.UserId.ToLower().Trim();
+            userSatPoliciesDict[uid] = mode;
+
+            var matchUser = usersList != null ? usersList.FirstOrDefault(u => u.Id.Equals(s.UserId, StringComparison.OrdinalIgnoreCase)) : null;
+            if (matchUser != null)
+            {
+              if (!string.IsNullOrWhiteSpace(matchUser.UserName))
+              {
+                userSatPoliciesDict[matchUser.UserName.ToLower().Trim()] = mode;
+              }
+              if (!string.IsNullOrWhiteSpace(matchUser.DisplayName))
+              {
+                userSatPoliciesDict[matchUser.DisplayName.ToLower().Trim()] = mode;
+              }
+              if (!string.IsNullOrWhiteSpace(matchUser.Email))
+              {
+                userSatPoliciesDict[matchUser.Email.ToLower().Trim()] = mode;
+              }
+            }
+          }
+        }
+
+        // Approved Leaves
+        var approvedLeavesList = domainCtx.LeaveApplications.Where(l => l.Status == "Approved").ToList();
+        foreach (var leave in approvedLeavesList)
+        {
+          var leaveDates = new List<string>();
+          for (var d = leave.FromDate.Date; d <= leave.ToDate.Date; d = d.AddDays(1))
+          {
+            leaveDates.Add(d.ToString("dd/MM/yyyy"));
+          }
+
+          if (!string.IsNullOrWhiteSpace(leave.EmployeeId))
+          {
+            var empIdKey = leave.EmployeeId.ToLower().Trim();
+            if (!userLeavesDict.ContainsKey(empIdKey))
+            {
+              userLeavesDict[empIdKey] = new List<string>();
+            }
+            userLeavesDict[empIdKey].AddRange(leaveDates);
+          }
+
+          if (!string.IsNullOrWhiteSpace(leave.EmployeeName))
+          {
+            var empNameKey = leave.EmployeeName.ToLower().Trim();
+            if (!userLeavesDict.ContainsKey(empNameKey))
+            {
+              userLeavesDict[empNameKey] = new List<string>();
+            }
+            userLeavesDict[empNameKey].AddRange(leaveDates);
+          }
+
+          var matchedUser = usersList != null ? usersList.FirstOrDefault(u =>
+              u.Id.Equals(leave.EmployeeId, StringComparison.OrdinalIgnoreCase) ||
+              (!string.IsNullOrEmpty(u.DisplayName) && u.DisplayName.Equals(leave.EmployeeName, StringComparison.OrdinalIgnoreCase)) ||
+              (!string.IsNullOrEmpty(u.UserName) && u.UserName.Equals(leave.EmployeeName, StringComparison.OrdinalIgnoreCase))) : null;
+
+          if (matchedUser != null)
+          {
+            var keysToMap = new[] { matchedUser.Id, matchedUser.UserName, matchedUser.DisplayName, matchedUser.Email };
+            foreach (var key in keysToMap)
+            {
+              if (!string.IsNullOrWhiteSpace(key))
+              {
+                var k = key.ToLower().Trim();
+                if (!userLeavesDict.ContainsKey(k))
+                {
+                  userLeavesDict[k] = new List<string>();
+                }
+                userLeavesDict[k].AddRange(leaveDates);
+              }
+            }
+          }
+        }
+
+        foreach (var k in userLeavesDict.Keys.ToList())
+        {
+          userLeavesDict[k] = userLeavesDict[k].Distinct().ToList();
+        }
+      }
+    }
+    catch { }
+  }
+  <script type="text/javascript">
+    window.disabledHolidaysList = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(activeHolidaysList));
+    window.userSatPoliciesMap = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(userSatPoliciesDict));
+    window.userLeavesMap = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(userLeavesDict));
+  </script>
+  <script src="~/Scripts/ticketdesk/custom-datepicker.js" type="text/javascript"></script>
+  @Scripts.Render("~/bundles/common_locale_" + CultureHelper.GetCurrentCulture())
+  @RenderSection("customHeader", required: false)
+  @{ var insightsKey = System.Configuration.ConfigurationManager.AppSettings["ticketdesk:InsightsInstrumentationKey"];
+    if (!string.IsNullOrEmpty(insightsKey))
+    {
+      <script type="text/javascript">
+                var appInsights = window.appInsights || function (config) {
+                    function s(config) { t[config] = function () { var i = arguments; t.queue.push(function () { t[config].apply(t, i) }) } } var t = { config: config }, r = document, f = window, e = "script", o = r.createElement(e), i, u; for (o.src = config.url || "//az416426.vo.msecnd.net/scripts/a/ai.0.js", r.getElementsByTagName(e)[0].parentNode.appendChild(o), t.cookie = r.cookie, t.queue = [], i = ["Event", "Exception", "Metric", "PageView", "Trace"]; i.length;) s("track" + i.pop()); return config.disableExceptionTracking || (i = "onerror", s("_" + i), u = f[i], f[i] = function (config, r, f, e, o) { var s = u && u(config, r, f, e, o); return s !== !0 && t["_" + i](config, r, f, e, o), s }), t
+                }({
+                    instrumentationKey: "@insightsKey"
+                });
+
+                window.appInsights = appInsights;
+                appInsights.trackPageView();
+      </script>
+    } }
+  <style>
+    .navbar-nav > li > .dropdown-menu {
+      min-width: 135px;
+    }
+
+    /* Style for notification hover background matching account dropdown and removing horizontal scrollbars */
+    .noti-item:hover {
+      background-color: #f1f3f7 !important;
+    }
+
+    .noti-item a:hover {
+      background-color: #f1f3f7 !important;
+    }
+    /* Scrollbar styling for notification items container */
+    .noti-items-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .noti-items-scroll::-webkit-scrollbar-track {
+      background: #f8fafc;
+    }
+
+    .noti-items-scroll::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 3px;
+    }
+
+      .noti-items-scroll::-webkit-scrollbar-thumb:hover {
+        background-color: #94a3b8;
+      }
+
+    /* Target styles to shrink the DateRangePicker popup inside notifications dropdown */
+    .daterangepicker {
+      font-family: inherit !important;
+      font-size: 13px !important;
+      padding: 4px !important;
+      max-width: 520px !important;
+    }
+
+      .daterangepicker .drp-calendar {
+        max-width: 250px !important;
+        padding: 6px !important;
+      }
+
+      .daterangepicker .calendar-table th,
+      .daterangepicker .calendar-table td {
+        width: 28px !important;
+        height: 24px !important;
+        line-height: 24px !important;
+        min-width: 28px !important;
+        padding: 0 !important;
+        font-size: 12px !important;
+      }
+
+      .daterangepicker .drp-buttons {
+        padding: 6px 10px !important;
+      }
+
+        .daterangepicker .drp-buttons .btn {
+          padding: 3px 10px !important;
+          font-size: 12px !important;
+        }
+
+    /* Date Filter Form styling */
+    .noti-filter-form {
+      padding: 10px 14px !important;
+      background-color: #ffffff !important;
+      border-top: 1px solid #f1f5f9 !important;
+      border-bottom: 1px solid #f1f5f9 !important;
+    }
+
+      .noti-filter-form .input-group {
+        display: flex !important;
+        width: 100% !important;
+        align-items: center !important;
+      }
+
+      .noti-filter-form .input-group-addon {
+        padding: 4px 8px !important;
+        min-width: 38px !important;
+        height: 32px !important;
+        line-height: 20px !important;
+        background-color: #f1f5f9 !important;
+        color: #64748b !important;
+        border: 1px solid var(--border-color) !important;
+        border-right: none !important;
+        border-top-left-radius: 8px !important;
+        border-bottom-left-radius: 8px !important;
+        border-top-right-radius: 0 !important;
+        border-bottom-right-radius: 0 !important;
+        font-size: 12px !important;
+        font-weight: 500 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        flex-shrink: 0 !important;
+        white-space: nowrap !important;
+      }
+
+      .noti-filter-form .form-control {
+        height: 32px !important;
+        line-height: normal !important;
+        border: none !important;
+        font-size: 12px !important;
+        font-weight: 500 !important;
+        color: #0f172a !important;
+        background-color: #ffffff !important;
+        box-shadow: none !important;
+        flex: 1 !important;
+        min-width: 0 !important;
+        width: 100% !important;
+        text-align: left !important;
+        padding: 0 4px 0 6px !important;
+      }
+
+    .noti-item {
+      border-bottom: none !important;
+    }
+
+    /* Style for 'Mark all as read' link */
+    #noti-mark-all-read {
+      font-size: 14px !important;
+      color: var(--theme-color) !important; /* Blue/Indigo link */
+      font-weight: 500 !important;
+      text-decoration: underline !important;
+      border: none !important;
+      outline: none !important;
+      background: none !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 4px !important;
+      transition: color 0.2s ease-in-out;
+    }
+
+      #noti-mark-all-read:hover, #noti-mark-all-read:focus, #noti-mark-all-read:active {
+        color: #3730a3 !important; /* Deeper purple hover */
+        text-decoration: underline !important;
+        border: none !important;
+        outline: none !important;
+        background: none !important;
+        box-shadow: none !important;
+      }
+
+    /* =========================================================
+       shadcn/ui Style Tooltip (Dark background, white text, 6px radius)
+       ========================================================= */
+    .tooltip {
+      font-family: 'Rubik', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+      opacity: 0;
+      transition: opacity 0.15s cubic-bezier(0.16, 1, 0.3, 1) !important;
+      pointer-events: none !important;
+      z-index: 1070 !important;
+    }
+
+      .tooltip.in {
+        opacity: 1 !important;
+      }
+
+    .tooltip-inner {
+      background-color: #0F172A !important; /* shadcn dark background */
+      color: #FFFFFF !important;
+      font-size: 12px !important;
+      font-weight: 500 !important;
+      line-height: 1.4 !important;
+      padding: 6px 10px !important;
+      border-radius: 6px !important;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
+      max-width: 260px !important;
+      text-align: center !important;
+      white-space: normal !important;
+      word-wrap: break-word !important;
+    }
+
+    .tooltip.top .tooltip-arrow {
+      border-top-color: #0F172A !important;
+    }
+
+    .tooltip.bottom .tooltip-arrow {
+      border-bottom-color: #0F172A !important;
+    }
+
+    .tooltip.left .tooltip-arrow {
+      border-left-color: #0F172A !important;
+    }
+
+    .tooltip.right .tooltip-arrow {
+      border-right-color: #0F172A !important;
+    }
+
+    #main-menu-collapse > ul.nav.navbar-nav.navbar-right > li.dropdown.open:not(.noti-dropdown) > a {
+      padding: 10px 35px;
+    }
+
+    .input-group-addon:not(:first-child):not(:last-child),
+    .input-group-btn:not(:first-child):not(:last-child),
+    .input-group .form-control:not(:first-child):not(:last-child) {
+      border: 1px solid #454899;
+      padding: 17px 20px;
+    }
+
+    .input-group-sm > .form-control, .input-group-sm > .input-group-addon,
+    .input-group-sm > .input-group-btn > .btn {
+      height: 41px;
+    }
+
+    #mainNav > div.container-fluid.navbar-default > div > div.col-md-12.col-xs-12.col-sm-12.text-right.form-inline>
+    div.form-group.form-group-sm > div > span > ul {
+      min-width: 200px;
+    }
+
+    .custom-nav-bar .btn,
+    .custom-nav-bar .dropdown,
+    .custom-nav-bar .form-group,
+    .custom-nav-bar a {
+      margin-top: 0px !important;
+      margin-bottom: 4px !important;
+      display: inline-block;
+    }
+
+    html, body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 0;
+      scrollbar-width: thin;
+      scrollbar-color: #cbd5e1 #f8fafc;
+    }
+
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: #f8fafc;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 4px;
+    }
+
+    /* Global Select2 Highlighted Option Hover */
+    .select2-results .select2-highlighted {
+      background-color: rgba(59, 125, 253, 0.1) !important;
+      color: var(--theme-color, #3B7DFD) !important;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: #94a3b8;
+    }
+
+    /* Global Modern Radio Button Styles (Image 1 style) */
+    .custom-radio-group {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 0;
+    }
+
+    .custom-radio-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      margin: 0;
+    }
+
+      .custom-radio-wrap input[type="radio"] {
+        position: absolute;
+        opacity: 0;
+        cursor: pointer;
+        height: 0;
+        width: 0;
+      }
+
+    .custom-radio-mark {
+      height: 18px;
+      width: 18px;
+      background-color: #ffffff;
+      border: 1.5px solid #CBD5E1;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease-in-out;
+      box-sizing: border-box;
+      flex-shrink: 0;
+    }
+
+    .custom-radio-wrap:hover input ~ .custom-radio-mark {
+      border-color: var(--theme-color, #3B7DFD);
+    }
+
+    .custom-radio-wrap input:checked ~ .custom-radio-mark {
+      border-color: var(--theme-color, #3B7DFD);
+      background-color: var(--theme-color, #3B7DFD);
+    }
+
+    .custom-radio-mark:after {
+      content: "";
+      display: none;
+      width: 6.5px;
+      height: 6.5px;
+      background-color: #ffffff;
+      border-radius: 50%;
+    }
+
+    .custom-radio-wrap input:checked ~ .custom-radio-mark:after {
+      display: block;
+    }
+
+    .custom-radio-text {
+      font-size: 14px;
+      font-weight: 500;
+      color: #1E293B;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      padding-right: 0 !important;
+    }
+
+      /* Global Modern Toast Notifications */
+      body.swal2-toast-shown div.swal2-container,
+      div.swal2-container.swal2-top-end,
+      div.swal2-container.swal2-top-start,
+      div.swal2-container.swal2-top,
+      div.swal2-container.swal2-bottom-end,
+      div.swal2-container.swal2-bottom-start,
+      div.swal2-container.swal2-bottom {
+        background: transparent !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        pointer-events: none !important;
+      }
+
+      body.swal2-toast-shown div.swal2-popup.swal2-toast,
+      div.swal2-container .swal2-popup.swal2-toast {
+        pointer-events: auto !important;
+        background: #ffffff !important;
+        border: 1px solid var(--border-color) !important;
+        border-radius: 10px !important;
+        box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 6px -2px rgba(15, 23, 42, 0.05) !important;
+        padding: 10px 16px 10px 12px !important;
+        display: inline-flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 10px !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: 380px !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+
+    div.swal2-container.swal2-top-end {
+      top: 18px !important;
+      right: 20px !important;
+      padding: 0 !important;
+    }
+
+    div.swal2-container .swal2-popup.swal2-toast .swal2-title {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+      font-size: 13.5px !important;
+      font-weight: 500 !important;
+      color: #1E293B !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      line-height: 1.4 !important;
+      text-align: left !important;
+      white-space: normal !important;
+      word-break: break-word !important;
+      overflow-wrap: break-word !important;
+      flex: 1 !important;
+    }
+
+    div.swal2-container .swal2-popup.swal2-toast .swal2-html-container {
+      font-size: 13.5px !important;
+      color: #1E293B !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      white-space: normal !important;
+      word-break: break-word !important;
+      overflow-wrap: break-word !important;
+    }
+
+    div.swal2-container .swal2-popup.swal2-toast .swal2-icon {
+      width: 24px !important;
+      height: 24px !important;
+      min-width: 24px !important;
+      min-height: 24px !important;
+      max-width: 24px !important;
+      max-height: 24px !important;
+      margin: 0 !important;
+      border-radius: 50% !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      box-sizing: border-box !important;
+      flex-shrink: 0 !important;
+      position: relative !important;
+    }
+
+      div.swal2-container .swal2-popup.swal2-toast .swal2-icon * {
+        display: none !important;
+      }
+
+      div.swal2-container .swal2-popup.swal2-toast .swal2-icon.swal2-error {
+        border: 2px solid #EF4444 !important;
+        background-color: #FEF2F2 !important;
+        color: #EF4444 !important;
+      }
+
+        div.swal2-container .swal2-popup.swal2-toast .swal2-icon.swal2-error::before,
+        div.swal2-container .swal2-popup.swal2-toast .swal2-icon.swal2-error::after {
+          content: '' !important;
+          position: absolute !important;
+          top: 50% !important;
+          left: 50% !important;
+          width: 11px !important;
+          height: 2px !important;
+          background-color: #EF4444 !important;
+          border-radius: 1px !important;
+        }
+
+        div.swal2-container .swal2-popup.swal2-toast .swal2-icon.swal2-error::before {
+          transform: translate(-50%, -50%) rotate(45deg) !important;
+        }
+
+        div.swal2-container .swal2-popup.swal2-toast .swal2-icon.swal2-error::after {
+          transform: translate(-50%, -50%) rotate(-45deg) !important;
+        }
+
+      div.swal2-container .swal2-popup.swal2-toast .swal2-icon.swal2-success {
+        border: 2px solid #22C55E !important;
+        background-color: #F0FDF4 !important;
+        color: #22C55E !important;
+      }
+
+        div.swal2-container .swal2-popup.swal2-toast .swal2-icon.swal2-success::before {
+          content: '' !important;
+          position: absolute !important;
+          top: 45% !important;
+          left: 50% !important;
+          width: 5px !important;
+          height: 9px !important;
+          border: solid #22C55E !important;
+          border-width: 0 2px 2px 0 !important;
+          transform: translate(-50%, -50%) rotate(45deg) !important;
+        }
+
+    .body-content {
+      display: flex;
+      flex-direction: column;
+      flex: 1 0 auto;
+      margin-top: 0px;
+    }
+
+      .body-content > :not(.footer) {
+        flex: 1 0 auto;
+      }
+
+    @@media (max-width: 768px) {
+      .body-content {
+        padding-left: 15px;
+        padding-right: 15px;
+      }
+    }
+
+    .footer {
+      background-color: transparent !important;
+      color: #64748b !important;
+      padding: 12px 24px !important;
+      border-top: 1px solid var(--border-color) !important;
+      border-left: none !important;
+      border-right: none !important;
+      border-bottom: none !important;
+      border-radius: 0 !important;
+      text-align: center !important;
+      font-size: 13px !important;
+      margin: 30px 0 0 0 !important;
+      width: 100% !important;
+      box-shadow: none !important;
+      display: block !important;
+      flex-shrink: 0 !important;
+    }
+
+      .footer a {
+        color: var(--theme-color);
+        font-weight: 600;
+        text-decoration: none;
+        transition: color 0.2s ease;
+      }
+
+        .footer a:hover {
+          color: #3730a3;
+          text-decoration: underline;
+        }
+
+      .footer .divider {
+        margin: 0 12px;
+        color: #cbd5e1;
+      }
+
+    input#term {
+      border-top-left-radius: 8px;
+      border-bottom-left-radius: 8px;
+      padding: 19px 20px;
+    }
+
+    .admin-menu-wrapper .dropdown-menu {
+      min-width: 180px;
+    }
+
+    /* Global Modal Layer & Full Screen Backdrop */
+    .modal-backdrop {
+      position: fixed !important;
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      background-color: #0F172A !important;
+      z-index: 99990 !important;
+    }
+
+      .modal-backdrop.in {
+        opacity: 0.65 !important;
+        filter: alpha(opacity=65) !important;
+      }
+
+    .modal {
+      z-index: 99995 !important;
+    }
+
+    /* Global Modern Confirmation Modal Popup (Image 2 style) */
+    div.swal2-container.swal2-backdrop-show {
+      background: rgba(15, 23, 42, 0.65);
+    }
+
+    div.swal2-container .swal2-popup.modern-confirm-swal-popup {
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 50px 28px 24px 28px;
+      width: 390px;
+      max-width: 92vw;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+      overflow: visible;
+      border: none;
+      position: relative;
+      margin-top: 50px;
+    }
+
+      div.swal2-container .swal2-popup.modern-confirm-swal-popup .swal2-html-container {
+        overflow: visible;
+        margin: 0;
+        padding: 0;
+        position: static;
+      }
+
+    .swal-custom-shield-wrap {
+      position: absolute;
+      top: -42px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin: 0;
+      z-index: 100;
+    }
+
+    .swal-shield-outer-halo {
+      width: 82px;
+      height: 82px;
+      border-radius: 50%;
+      background: #FFFBEB;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .swal-shield-inner-circle {
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      background: #FEF3C7;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .swal-custom-confirm-title {
+      font-size: 19px;
+      font-weight: 700;
+      color: #1E293B;
+      line-height: 1.45;
+      text-align: center;
+      margin: 6px 0 10px 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      word-break: break-word;
+    }
+
+    div.swal2-container .modern-confirm-swal-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      margin-top: 20px;
+      margin-bottom: 0;
+      width: 100%;
+    }
+
+    .btn-confirm-swal-okay {
+      background-color: var(--theme-color);
+      color: #ffffff;
+      border: none;
+      border-radius: 9px;
+      padding: 9px 24px;
+      min-width: 96px;
+      font-size: 14.5px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(37, 99, 235, 0.25);
+      transition: all 0.15s ease;
+      outline: none;
+    }
+
+      .btn-confirm-swal-okay:hover {
+        background-color: #1D4ED8;
+      }
+
+    .btn-confirm-swal-cancel {
+      background-color: #DC2626;
+      color: #ffffff;
+      border: none;
+      border-radius: 9px;
+      padding: 9px 24px;
+      min-width: 96px;
+      font-size: 14.5px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(220, 38, 38, 0.25);
+      transition: all 0.15s ease;
+      outline: none;
+    }
+
+      .btn-confirm-swal-cancel:hover {
+        background-color: #B91C1C;
+      }
+  </style>
+</head>
+<body>
+  <style>
+    /* Kira Dark Top Navbar */
+    #mainNav,
+    #mainNav.navbar,
+    #mainNav.navbar-fixed-top {
+      background: #274B8F !important;
+      border: none !important;
+      border-radius: 0 !important;
+      margin-bottom: 0 !important;
+      display: flex !important;
+      align-items: center !important;
+      padding: 20px 24px !important;
+      width: 100% !important;
+      z-index: 1050 !important;
+      transition: box-shadow 0.25s ease;
+    }
+
+      #mainNav.is-sticky {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35) !important;
+        animation: slideDownNav 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+    body.has-sticky-header {
+      padding-top: 60px !important;
+    }
+
+    @@keyframes slideDownNav {
+      0% {
+        transform: translateY(-100%);
+      }
+
+      100% {
+        transform: translateY(0);
+      }
+    }
+
+    #mainNav:before,
+    #mainNav:after,
+    #mainNav .container-fluid:before,
+    #mainNav .container-fluid:after,
+    #mainNav .navbar-header:before,
+    #mainNav .navbar-header:after,
+    #mainNav .navbar-collapse:before,
+    #mainNav .navbar-collapse:after,
+    #mainNav .navbar-nav:before,
+    #mainNav .navbar-nav:after {
+      display: none !important;
+      content: none !important;
+      width: 0 !important;
+      height: 0 !important;
+    }
+
+    #mainNav .container-fluid {
+      width: 100% !important;
+      max-width: 100% !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+    }
+
+    #mainNav .navbar-header {
+      display: flex !important;
+      align-items: center !important;
+      margin: 0 20px 0 0 !important;
+      padding: 0 !important;
+      float: none !important;
+    }
+
+    .kira-brand-logo {
+      max-width: 114px;
+      width: 114px;
+      display: flex;
+      align-items: center;
+    }
+
+      .kira-brand-logo img {
+        width: 100%;
+        height: 100%;
+        object-fit: scale-down;
+      }
+
+    #mainNav #main-menu-collapse {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      flex: 1 1 auto !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border: none !important;
+      box-shadow: none !important;
+    }
+
+    #mainNav .navbar-nav {
+      display: flex !important;
+      align-items: center !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      float: none !important;
+    }
+
+      #mainNav .navbar-nav > li {
+        display: flex !important;
+        align-items: center !important;
+        float: none !important;
+        margin: 0 !important;
+      }
+
+        #mainNav .navbar-nav > li > a {
+          color: var(--white) !important;
+          font-size: 14px !important;
+          font-weight: 500 !important;
+          padding: 0 14px !important;
+          height: 38px !important;
+          margin: 0 4px !important;
+          border-radius: 8px !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          gap: 6px !important;
+          transition: all 0.15s ease-in-out;
+          text-decoration: none !important;
+          background: transparent !important;
+          border: 1px solid transparent !important;
+          cursor: pointer;
+          line-height: normal !important;
+        }
+
+          #mainNav .navbar-nav > li > a svg path,
+          #mainNav .navbar-nav > li > a svg circle {
+            stroke: var(--white) !important;
+            transition: stroke 0.15s ease-in-out;
+          }
+
+          #mainNav .navbar-nav > li > a .fa-angle-down {
+            font-size: 11px;
+            margin-left: 2px;
+            transition: transform 0.2s ease;
+            display: inline-block;
+          }
+
+        #mainNav .navbar-nav > li.dropdown.open > a .fa-angle-down {
+          transform: rotate(180deg);
+        }
+
+        #mainNav .navbar-nav > li > a:hover {
+          color: #f8fafc !important;
+          background-color: rgba(255, 255, 255, 0.08) !important;
+        }
+
+          #mainNav .navbar-nav > li > a:hover svg path,
+          #mainNav .navbar-nav > li > a:hover svg circle {
+            stroke: #f8fafc !important;
+          }
+
+          #mainNav .navbar-nav > li > a:hover .fa-angle-down {
+            color: #f8fafc !important;
+          }
+
+        #mainNav .navbar-nav > li.active:not(.kira-user-dropdown):not(.noti-dropdown) > a,
+        #mainNav .navbar-nav > li.open:not(.kira-user-dropdown):not(.noti-dropdown) > a,
+        #mainNav .navbar-nav > li.dropdown.open:not(.kira-user-dropdown):not(.noti-dropdown) > a,
+        #mainNav .navbar-nav > li:not(.kira-user-dropdown):not(.noti-dropdown) > a.kira-nav-active {
+          color: var(--white) !important;
+          background-color: var(--btn-color) !important;
+          border: 1px solid var(--btn-color) !important;
+        }
+
+      #mainNav .navbar-nav:has(> li.dropdown.open) > li.active:not(.open) > a,
+      #mainNav .navbar-nav.has-open-dropdown > li.active:not(.open) > a {
+        background-color: transparent !important;
+        border-color: transparent !important;
+        color: var(--white) !important;
+      }
+
+    #mainNav .navbar-right {
+      display: flex !important;
+      align-items: center !important;
+      gap: 16px !important;
+      margin: 0 !important;
+      float: none !important;
+    }
+
+    #mainNav,
+    #mainNav .container-fluid,
+    #mainNav #main-menu-collapse,
+    #mainNav .navbar-nav,
+    #mainNav .navbar-right {
+      overflow: visible !important;
+    }
+
+      #mainNav .noti-dropdown {
+        position: relative !important;
+      }
+
+        #mainNav .noti-dropdown .dropdown-menu,
+        #mainNav .noti-dropdown .noti-list {
+          position: absolute !important;
+          top: calc(100% + 8px) !important;
+          right: 0 !important;
+          left: auto !important;
+          margin-top: 0 !important;
+          z-index: 1060 !important;
+          transform: none !important;
+          width: 420px !important;
+          max-width: calc(100vw - 24px) !important;
+          box-sizing: border-box !important;
+        }
+
+        #mainNav .noti-dropdown .noti-dropdown-trigger,
+        #mainNav .noti-dropdown .noti-dropdown-trigger:focus,
+        #mainNav .noti-dropdown.open .noti-dropdown-trigger,
+        #mainNav .noti-dropdown.open .noti-dropdown-trigger:focus {
+          position: relative;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          width: 38px !important;
+          height: 38px !important;
+          border: 1px solid var(--border-color) !important;
+          border-radius: 8px !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          transition: all 0.15s ease-in-out;
+          text-decoration: none !important;
+          cursor: pointer;
+          box-shadow: none !important;
+        }
+
+          #mainNav .noti-dropdown .noti-dropdown-trigger svg path {
+            stroke: var(--white) !important;
+          }
+      /* Settings & Leave Dropdown Menu */
+      #mainNav .admin-settings-dropdown,
+      #mainNav .leave-mgmt-dropdown {
+        position: relative !important;
+      }
+
+        #mainNav .admin-settings-dropdown .dropdown-menu,
+        #mainNav .leave-mgmt-dropdown .dropdown-menu {
+          position: absolute !important;
+          top: calc(100% + 10px) !important;
+          left: 0 !important;
+          right: auto !important;
+          min-width: 230px !important;
+          padding: 6px !important;
+          background-color: #ffffff !important;
+          border-radius: 12px !important;
+          border: 1px solid var(--border-color) !important;
+          box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08) !important;
+          margin: 0 !important;
+          z-index: 1060 !important;
+        }
+
+          #mainNav .admin-settings-dropdown .dropdown-menu > li,
+          #mainNav .leave-mgmt-dropdown .dropdown-menu > li {
+            margin: 0 !important;
+            padding: 0 !important;
+            display: block !important;
+            width: 100% !important;
+          }
+
+            #mainNav .admin-settings-dropdown .dropdown-menu > li > a,
+            #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a {
+              display: flex !important;
+              align-items: center !important;
+              padding: 9px 14px !important;
+              font-size: 14px !important;
+              font-weight: 500 !important;
+              color: #475569 !important;
+              border-radius: 8px !important;
+              background: transparent !important;
+              border: none !important;
+              transition: all 0.15s ease-in-out !important;
+              text-decoration: none !important;
+              line-height: 1.4 !important;
+              white-space: nowrap !important;
+              height: auto !important;
+              margin: 0 !important;
+              justify-content: flex-start !important;
+            }
+
+              #mainNav .admin-settings-dropdown .dropdown-menu > li > a i,
+              #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a i,
+              #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a svg {
+                width: 18px;
+                text-align: center;
+                font-size: 14px;
+                display: inline-block;
+                flex-shrink: 0;
+                transition: transform 0.15s ease;
+              }
+
+              #mainNav .admin-settings-dropdown .dropdown-menu > li > a:hover,
+              #mainNav .admin-settings-dropdown .dropdown-menu > li > a:focus,
+              #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a:hover,
+              #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a:focus {
+                background-color: rgba(59, 125, 253, 0.1) !important;
+                color: var(--theme-color) !important;
+              }
+
+                #mainNav .admin-settings-dropdown .dropdown-menu > li > a:hover i,
+                #mainNav .admin-settings-dropdown .dropdown-menu > li > a:focus i,
+                #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a:hover i,
+                #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a:focus i,
+                #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a:hover svg,
+                #mainNav .leave-mgmt-dropdown .dropdown-menu > li > a:focus svg {
+                  transform: scale(1.15);
+                }
+    /* Hide legacy sub-navbar if on TicketCenter */
+    .custom-nav-bar {
+      display: none !important;
+    }
+
+    /* Responsive styles for small viewports */
+    @@media (max-width: 768px) {
+      #mainNav,
+      #mainNav.navbar,
+      #mainNav.navbar-fixed-top {
+        padding: 8px 12px !important;
+      }
+
+        #mainNav .navbar-header {
+          margin: 0 10px 0 0 !important;
+        }
+
+      .kira-brand-logo {
+        max-width: 95px !important;
+        width: 95px !important;
+      }
+
+      #mainNav .navbar-nav > li > a {
+        padding: 0 8px !important;
+        margin: 0 2px !important;
+        font-size: 13px !important;
+        gap: 4px !important;
+        height: 34px !important;
+      }
+
+        #mainNav .navbar-nav > li > a svg {
+          width: 14px !important;
+          height: 14px !important;
+        }
+
+      #mainNav .navbar-right {
+        gap: 6px !important;
+      }
+
+      #mainNav .noti-dropdown .noti-dropdown-trigger {
+        width: 34px !important;
+        height: 34px !important;
+      }
+
+        #mainNav .noti-dropdown .noti-dropdown-trigger svg {
+          width: 18px !important;
+          height: 18px !important;
+        }
+    }
+
+    @@media (max-width: 778px) {
+      #mainNav,
+      #mainNav.navbar,
+      #mainNav.navbar-fixed-top {
+        padding: 6px 8px !important;
+      }
+
+        #mainNav .navbar-header {
+          margin: 0 6px 0 0 !important;
+        }
+
+      .kira-brand-logo {
+        max-width: 80px !important;
+        width: 80px !important;
+      }
+
+      #mainNav .navbar-nav > li > a {
+        padding: 0 5px !important;
+        margin: 0 1px !important;
+        font-size: 12px !important;
+        gap: 3px !important;
+      }
+
+        #mainNav .navbar-nav > li > a svg {
+          width: 13px !important;
+          height: 13px !important;
+        }
+
+      #mainNav .navbar-right {
+        gap: 4px !important;
+      }
+    }
+
+    #mainNav .navbar-toggle {
+      display: none !important;
+    }
+  </style>
+
+  <nav id="mainNav" class="navbar navbar-default" role="navigation">
+    <div class="container-fluid">
+      <div class="navbar-header">
+        <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#main-menu-collapse" style="border-color: #334155; margin-right: 10px;">
+          <span class="sr-only">@_Layout.Toggle</span>
+          <span class="icon-bar" style="background-color: #94a3b8;"></span>
+          <span class="icon-bar" style="background-color: #94a3b8;"></span>
+          <span class="icon-bar" style="background-color: #94a3b8;"></span>
+        </button>
+        <a href="@Url.Action("Index", "TicketCenter", new { area = "", listName = (string)null })" class="kira-brand-logo">
+          <img src="~/Content/Images/kira-logo-light.png" />
+        </a>
+      </div>
+
+      <div id="main-menu-collapse" class="collapse navbar-collapse">
+        @{
+          var currentCtrl = (ViewContext.RouteData.Values["controller"] ?? "").ToString().ToLower();
+          bool isProjectsActive = currentCtrl == "projectsettings";
+          bool isHomeActive = currentCtrl == "home";
+          bool isLeaveActive = currentCtrl == "leavemanagement" || currentCtrl == "leave";
+          bool isReportsActive = currentCtrl == "reports";
+          bool isSettingsActive = currentCtrl == "useradministration" || currentCtrl == "role" || currentCtrl == "applicationsettings" || currentCtrl == "modules" || currentCtrl == "pushnotificationsettings" || currentCtrl == "searchmanager" || currentCtrl == "datamanagement" || currentCtrl == "emailtest" || currentCtrl == "firstrunsetup" || isProjectsActive;
+          bool isAccountActive = currentCtrl == "account";
+          bool isTicketCenterActive = !isHomeActive && !isSettingsActive && !isAccountActive && !isLeaveActive && !isReportsActive;
+        }
+        <ul class="nav navbar-nav">
+          <li class="@(isHomeActive ? "active" : "")">
+            <a href="@Url.Action("Index", "TicketCenter", new { area = "", listName = (string)null })" class="@(isHomeActive ? "kira-nav-active" : "")">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 2H2.66667C2.29848 2 2 2.29848 2 2.66667V7.33333C2 7.70152 2.29848 8 2.66667 8H6C6.36819 8 6.66667 7.70152 6.66667 7.33333V2.66667C6.66667 2.29848 6.36819 2 6 2Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+                <path d="M13.3333 2H10C9.63181 2 9.33333 2.29848 9.33333 2.66667V4.66667C9.33333 5.03486 9.63181 5.33333 10 5.33333H13.3333C13.7015 5.33333 14 5.03486 14 4.66667V2.66667C14 2.29848 13.7015 2 13.3333 2Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+                <path d="M13.3333 8H10C9.63181 8 9.33333 8.29848 9.33333 8.66667V13.3333C9.33333 13.7015 9.63181 14 10 14H13.3333C13.7015 14 14 13.7015 14 13.3333V8.66667C14 8.29848 13.7015 8 13.3333 8Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+                <path d="M6 10.6667H2.66667C2.29848 10.6667 2 10.9651 2 11.3333V13.3333C2 13.7015 2.29848 14 2.66667 14H6C6.36819 14 6.66667 13.7015 6.66667 13.3333V11.3333C6.66667 10.9651 6.36819 10.6667 6 10.6667Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              Dashboard
+            </a>
+          </li>
+          <li class="@(isTicketCenterActive ? "active" : "")">
+            <a href="@Url.Action("Index", "TicketCenter", new { area = "", listName = (string)null })" class="@(isTicketCenterActive ? "kira-nav-active" : "")">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none">
+                <path d="M9.66668 4.33279V5.66628M9.66668 12.3337V13.6672M9.66668 8.33325V9.66674M2.33276 6.99977C2.86324 6.99977 3.37199 7.2105 3.74709 7.58562C4.12219 7.96073 4.33292 8.4695 4.33292 8.99999C4.33292 9.53049 4.12219 10.0393 3.74709 10.4144C3.37199 10.7895 2.86324 11.0002 2.33276 11.0002V12.3337C2.33276 12.6874 2.47325 13.0265 2.72332 13.2766C2.97339 13.5267 3.31255 13.6672 3.6662 13.6672H14.3337C14.6874 13.6672 15.0265 13.5267 15.2766 13.2766C15.5267 13.0265 15.6672 12.6874 15.6672 12.3337V11.0002C15.1367 11.0002 14.6279 10.7895 14.2528 10.4144C13.8777 10.0393 13.667 9.53049 13.667 8.99999C13.667 8.4695 13.8777 7.96073 14.2528 7.58562C14.6279 7.2105 15.1367 6.99977 15.6672 6.99977V5.66628C15.6672 5.31262 15.5267 4.97344 15.2766 4.72336C15.0265 4.47329 14.6874 4.33279 14.3337 4.33279H3.6662C3.31255 4.33279 2.97339 4.47329 2.72332 4.72336C2.47325 4.97344 2.33276 5.31262 2.33276 5.66628V6.99977Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              Tickets
+            </a>
+          </li>
+
+          @if (showAdminMenu)
+          {
+            <li class="dropdown admin-settings-dropdown @(isSettingsActive ? "active" : "")">
+              <a href="#" class="dropdown-toggle @(isSettingsActive ? "kira-nav-active" : "")" data-toggle="dropdown">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M6.44705 2.75799C6.48378 2.37155 6.66327 2.01269 6.95045 1.75151C7.23763 1.49034 7.61187 1.34561 8.00005 1.34561C8.38823 1.34561 8.76247 1.49034 9.04965 1.75151C9.33683 2.01269 9.51632 2.37155 9.55305 2.75799C9.57513 3.00763 9.65702 3.24827 9.7918 3.45955C9.92659 3.67083 10.1103 3.84653 10.3274 3.97178C10.5444 4.09702 10.7885 4.16813 11.0388 4.17907C11.2892 4.19002 11.5385 4.14048 11.7657 4.03466C12.1185 3.87451 12.5182 3.85134 12.887 3.96965C13.2559 4.08796 13.5676 4.33929 13.7614 4.67473C13.9552 5.01017 14.0172 5.40571 13.9355 5.78437C13.8537 6.16304 13.634 6.49774 13.319 6.72333C13.114 6.86722 12.9466 7.0584 12.831 7.28068C12.7154 7.50295 12.6551 7.7498 12.6551 8.00033C12.6551 8.25086 12.7154 8.4977 12.831 8.71998C12.9466 8.94225 13.114 9.13343 13.319 9.27733C13.634 9.50292 13.8537 9.83761 13.9355 10.2163C14.0172 10.5949 13.9552 10.9905 13.7614 11.3259C13.5676 11.6614 13.2559 11.9127 12.887 12.031C12.5182 12.1493 12.1185 12.1261 11.7657 11.966C11.5385 11.8602 11.2892 11.8106 11.0388 11.8216C10.7885 11.8325 10.5444 11.9036 10.3274 12.0289C10.1103 12.1541 9.92659 12.3298 9.7918 12.5411C9.65702 12.7524 9.57513 12.993 9.55305 13.2427C9.51632 13.6291 9.33683 13.988 9.04965 14.2491C8.76247 14.5103 8.38823 14.655 8.00005 14.655C7.61187 14.655 7.23763 14.5103 6.95045 14.2491C6.66327 13.988 6.48378 13.6291 6.44705 13.2427C6.42501 12.9929 6.34311 12.7522 6.20829 12.5408C6.07347 12.3295 5.8897 12.1537 5.67254 12.0285C5.45538 11.9032 5.21123 11.8321 4.96077 11.8213C4.71031 11.8104 4.46092 11.86 4.23371 11.966C3.88097 12.1261 3.48127 12.1493 3.11238 12.031C2.7435 11.9127 2.43183 11.6614 2.23804 11.3259C2.04424 10.9905 1.98219 10.5949 2.06395 10.2163C2.14572 9.83761 2.36545 9.50292 2.68038 9.27733C2.88546 9.13343 3.05287 8.94225 3.16844 8.71998C3.28401 8.4977 3.34435 8.25086 3.34435 8.00033C3.34435 7.7498 3.28401 7.50295 3.16844 7.28068C3.05287 7.0584 2.88546 6.86722 2.68038 6.72333C2.36589 6.49762 2.14655 6.16306 2.06498 5.78465C1.98342 5.40624 2.04545 5.01102 2.23904 4.6758C2.43262 4.34058 2.74392 4.08931 3.11244 3.97082C3.48096 3.85233 3.88037 3.87508 4.23305 4.03466C4.46022 4.14048 4.70954 4.19002 4.95992 4.17907C5.21029 4.16813 5.45434 4.09702 5.67141 3.97178C5.88848 3.84653 6.07218 3.67083 6.20696 3.45955C6.34174 3.24827 6.42364 3.00763 6.44571 2.75799M9.99951 8.00056C9.99951 9.10513 9.10408 10.0006 7.99951 10.0006C6.89494 10.0006 5.99951 9.10513 5.99951 8.00056C5.99951 6.89599 6.89494 6.00056 7.99951 6.00056C9.10408 6.00056 9.99951 6.89599 9.99951 8.00056Z" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+                </svg>
+                Settings
+                <i class="fa fa-angle-down" style="font-size: 14px; margin-left: 2px;font-weight: 600;"></i>
+              </a>
+              <ul class="dropdown-menu" role="menu">
+                @Html.Partial("_AdminMenuItems")
+              </ul>
+            </li>
+          }
+
+          @{
+            bool canViewLeaveApps = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "LeaveManagement", "LeaveApplications", true);
+            bool canViewLeaveAppr = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "LeaveManagement", "LeaveApproval", true);
+            int pendingLeaveCount = canViewLeaveAppr ? TicketDesk.Web.Client.Controllers.LeaveManagementController.GetPendingCount(currentUserId, User.Identity.Name) : 0;
+          }
+          @if (canViewLeaveAppr)
+          {
+            <li class="@(isLeaveActive ? "active" : "")">
+              <a href="@Url.Action("LeaveApproval", "LeaveManagement", new { area = "" })" class="@(isLeaveActive ? "kira-nav-active" : "")" style="display:inline-flex;align-items:center;gap:6px;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none">
+                  <path d="M12 1.5V4.5M6 1.5V4.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M9.75 3H8.25C5.42157 3 4.00736 3 3.12868 3.87868C2.25 4.75736 2.25 6.17157 2.25 9V10.5C2.25 13.3284 2.25 14.7426 3.12868 15.6213C4.00736 16.5 5.42157 16.5 8.25 16.5H9.75C12.5784 16.5 13.9926 16.5 14.8713 15.6213C15.75 14.7426 15.75 13.3284 15.75 10.5V9C15.75 6.17157 15.75 4.75736 14.8713 3.87868C13.9926 3 12.5784 3 9.75 3Z" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M2.25 7.5H15.75" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M8.25 10.5H12M6 10.5H6.00674M9.75 13.5H6M12 13.5H11.9933" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Leave Approval</span>
+                @if (pendingLeaveCount > 0)
+                {
+                  <span class="badge badge-danger pending-leave-nav-badge" style="background:#ef4444;color:#ffffff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;margin-left:4px;box-shadow:0 1px 3px rgba(239,68,68,0.4);line-height:normal;">@pendingLeaveCount</span>
+                }
+              </a>
+            </li>
+          }
+
+          @{
+            bool canViewReports = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "Reports", "Index", true);
+          }
+          @if (canViewReports || isUserAdmin)
+          {
+            <li class="@(isReportsActive ? "active" : "")">
+              <a href="@Url.Action("Index", "Reports", new { area = "" })" class="@(isReportsActive ? "kira-nav-active" : "")">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="20" x2="18" y2="10"></line>
+                  <line x1="12" y1="20" x2="12" y2="4"></line>
+                  <line x1="6" y1="20" x2="6" y2="14"></line>
+                </svg>
+                Reports
+              </a>
+            </li>
+          }
+        </ul>
+
+        <ul class="nav navbar-nav navbar-right" style="display: flex; align-items: center; row-gap: 12px; margin: 0;">
+          @if (Request.IsAuthenticated)
+          {
+            <li>
+              <a href="javascript:void(0);" onclick="openDailySummaryModal();" title="Daily Work & Next Tasks Summary" style="position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 8px; color: #FFFFFF; font-size: 13px; font-weight: 600; text-decoration: none; margin-right: 4px; transition: all 0.15s ease;">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                  <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+                  <polyline points="9 14 11 16 15 11"></polyline>
+                </svg>
+                <span>Daily Summary</span>
+              </a>
+            </li>
+            <li class="dropdown noti-dropdown">
+              <a href="#" class="dropdown-toggle noti-dropdown-trigger" data-toggle="dropdown" title="Notifications" style="position: relative; display: flex; align-items: center; justify-content: center;">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="overflow: visible;">
+                  <path d="M18 10C18 6.68629 15.3137 4 12 4C8.68629 4 6 6.68629 6 10C6 14.5 4 16.5 4 16.5H20C20 16.5 18 14.5 18 10Z" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M10.2 19.5C10.55 20.2 11.2 20.6 12 20.6C12.8 20.6 13.45 20.2 13.8 19.5" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="noti-badge" style="position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; background-color: #ef4444; border-radius: 50%; border: 2px solid var(--theme-color); display: none;"></span>
+              </a>
+              <ul class="dropdown-menu noti-list dropdown-menu-right" style="width: 430px; padding: 0; border-radius: 16px; border: 1px solid #EAECF0; box-shadow: 0px 20px 40px rgba(0, 0, 0, 0.12), 0px 4px 12px rgba(0, 0, 0, 0.05); background-color: #ffffff; overflow: hidden; margin-top: 8px;">
+                <li class="dropdown-header" style="color: var(--black); padding: 16px 20px 14px 20px; border-bottom: 1px solid #F2F4F7; background-color: #ffffff; margin-top: 0; display: flex; justify-content: space-between; align-items: center;">
+                  <span style="font-size: 18px; font-weight: 600; color: var(--black); font-family: inherit; letter-spacing: -0.01em;">Notification</span>
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <a href="javascript:void(0);" id="noti-mark-all-read" style="font-size:14px !important; color: #4F46E5 !important; font-weight: 600 !important; text-decoration: none !important; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4F46E5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polyline points="20 6 9 17 4 12"></polyline><polyline points="15 6 9 12"></polyline></svg>
+                      Mark All As Read
+                    </a>
+                  </div>
+                </li>
+                <li class="noti-filter-form" style="padding: 12px 16px; background-color: #ffffff; border-bottom: 1px solid #F2F4F7; list-style: none;">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <div style="flex: 1.2; display: flex; align-items: center; border: 1px solid #E4E7EC; border-radius: 8px; overflow: hidden; background: #ffffff; cursor: pointer; padding-right: 6px; min-width: 0; height: 36px;" id="noti-start-wrap">
+                      <span style="background: #F2F4F7; color: #475467; font-size: 12px; font-weight: 500; padding: 0 8px; height: 100%; display: flex; align-items: center; border-right: 1px solid #E4E7EC; white-space: nowrap; user-select: none; flex-shrink: 0;">From</span>
+                      <input type="text" id="noti-start-date" class="form-control" style="border: none !important; box-shadow: none !important; font-size: 12px !important; font-weight: 600 !important; color: var(--black) !important; padding: 0 4px !important; height: 100% !important; border-radius: 0 !important; background: #ffffff !important; cursor: pointer; min-width: 0; width: 100%;" autocomplete="off" />
+                      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0; pointer-events: none;">
+                        <path d="M13.3332 1.66663V4.99996M6.6665 1.66663V4.99996" stroke="#98A2B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                        <path d="M2.9165 7.57503H17.0832M17.5 7.08337V14.1667C17.5 16.6667 16.25 18.3334 13.3333 18.3334H6.66667C3.75 18.3334 2.5 16.6667 2.5 14.1667V7.08337C2.5 4.58337 3.75 2.91671 6.66667 2.91671H13.3333C16.25 2.91671 17.5 4.58337 17.5 7.08337Z" stroke="#98A2B3" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </div>
+                    <div style="flex: 1; display: flex; align-items: center; border: 1px solid #E4E7EC; border-radius: 8px; overflow: hidden; background: #ffffff; cursor: pointer; padding-right: 6px; min-width: 0; height: 36px;" id="noti-end-wrap">
+                      <span style="background: #F2F4F7; color: #475467; font-size: 12px; font-weight: 500; padding: 0 8px; height: 100%; display: flex; align-items: center; border-right: 1px solid #E4E7EC; white-space: nowrap; user-select: none; flex-shrink: 0;">To</span>
+                      <input type="text" id="noti-end-date" class="form-control" style="border: none !important; box-shadow: none !important; font-size: 12px !important; font-weight: 600 !important; color: var(--black) !important; padding: 0 4px !important; height: 100% !important; border-radius: 0 !important; background: #ffffff !important; cursor: pointer; min-width: 0; width: 100%;" autocomplete="off" />
+                      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0; pointer-events: none;">
+                        <path d="M13.3332 1.66663V4.99996M6.6665 1.66663V4.99996" stroke="#98A2B3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                        <path d="M2.9165 7.57503H17.0832M17.5 7.08337V14.1667C17.5 16.6667 16.25 18.3334 13.3333 18.3334H6.66667C3.75 18.3334 2.5 16.6667 2.5 14.1667V7.08337C2.5 4.58337 3.75 2.91671 6.66667 2.91671H13.3333C16.25 2.91671 17.5 4.58337 17.5 7.08337Z" stroke="#98A2B3" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </div>
+                    <div style="width: 88px; flex-shrink: 0; height: 36px;">
+                      <select id="noti-status-filter" style="width: 100%; height: 36px; border: 1px solid #E4E7EC; border-radius: 8px; background-color: #ffffff; color: #344054; font-size: 12px; font-weight: 600; padding: 0 8px; cursor: pointer; outline: none; -webkit-appearance: auto;">
+                        <option value="0" selected="selected">Unread</option>
+                        <option value="1">Read</option>
+                        <option value="2">All</option>
+                      </select>
+                    </div>
+                  </div>
+                </li>
+                <li style="padding: 0; margin: 0; background: #ffffff; list-style: none;">
+                  <div class="noti-items-scroll" style="max-height: 480px; overflow-y: auto; overflow-x: hidden; padding: 4px 0;">
+                    <ul class="noti-items-container" style="list-style: none; padding: 0; margin: 0;">
+                      <li class="noti-empty-msg" style="padding: 48px 20px; text-align: center;">
+                        <div style="display: flex; justify-content: center; align-items: center; margin-bottom: 14px;">
+                          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#9B8AFB" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                          </svg>
+                        </div>
+                        <div style="font-weight: 700; color: var(--black); font-size: 16px; margin-bottom: 4px; letter-spacing: -0.01em;">You are all caught up!</div>
+                        <div style="font-size: 13px; color: #98A2B3; font-weight: 400;">No new notifications.</div>
+                      </li>
+                    </ul>
+                  </div>
+                </li>
+              </ul>
+            </li>
+          }
+          @Html.Partial("_UserMenu")
+        </ul>
+      </div>
+    </div>
+  </nav>
+  <div style="display: none;">
+    @RenderSection("TicketCategoryList", required: false)
+  </div>
+  <div class="body-content">
+    @RenderBody()
+  </div>
+
+  <div id="dailySummaryModalContainer"></div>
+
+  <script type="text/javascript">
+        window.currentCulture = '@CultureHelper.GetCurrentCulture()';
+
+        function openDailySummaryModal() {
+            $.ajax({
+                url: '@Url.Action("GetDailySummaryModal", "TicketCenter", new { area = "" })',
+                type: 'GET',
+                cache: false,
+                success: function(html) {
+                    $('#dailySummaryModalContainer').html(html);
+                    $('#dailySummaryModal').modal('show');
+                },
+                error: function() {
+                    alert('Failed to load Daily Summary modal.');
+                }
+            });
+        }
+  </script>
+  @Scripts.Render("~/bundles/datepicker")
+  <script type="text/javascript" src="~/Scripts/moment.min.js"></script>
+  <script type="text/javascript">
+    (function () {
+      var checkAndPatch = function () {
+        if (window.jQuery && window.jQuery.validator && window.jQuery.validator.escapeCssMeta) {
+          var originalEscape = window.jQuery.validator.escapeCssMeta;
+          window.jQuery.validator.escapeCssMeta = function (string) {
+            if (!string) { return ""; }
+            return originalEscape(string);
+          };
+        }
+      };
+      checkAndPatch();
+      $(document).ready(function () {
+        checkAndPatch();
+        $('#mainNav .navbar-nav > li > a').on('click', function (e) {
+          if ($(this).hasClass('dropdown-toggle')) return;
+          $('#mainNav .navbar-nav > li').removeClass('active');
+          $('#mainNav .navbar-nav > li > a').removeClass('kira-nav-active');
+          $(this).addClass('kira-nav-active');
+          $(this).closest('li').addClass('active');
+        });
+
+        // Sticky Header when scrolled past 100px
+        $(window).on('scroll.stickyHeader', function () {
+          if ($(this).scrollTop() >= 100) {
+            $('#mainNav').addClass('is-sticky');
+            $('body').addClass('has-sticky-header');
+          } else {
+            $('#mainNav').removeClass('is-sticky');
+            $('body').removeClass('has-sticky-header');
+          }
+        });
+        $(window).trigger('scroll.stickyHeader');
+      });
+    })();
+  </script>
+  <script type="text/javascript">
+    // Suppress Chrome / Edge Permissions-Policy violation for deprecated 'unload' event in jQuery & SignalR
+    (function () {
+      if (window.jQuery && jQuery.event && jQuery.event.add) {
+        var _origEventAdd = jQuery.event.add;
+        jQuery.event.add = function (elem, types, handler, data, selector) {
+          if (elem === window && typeof types === 'string' && types.indexOf('unload') !== -1) {
+            types = types.replace(/\bunload\b/g, 'pagehide');
+          }
+          return _origEventAdd.call(this, elem, types, handler, data, selector);
+        };
+      }
+    })();
+  </script>
+  <script src="~/Scripts/jquery.signalR-2.4.3.min.js"></script>
+  <script src="~/signalr/hubs"></script>
+  <script type="text/javascript">
+    $(function () {
+        function updateNotificationGuideVisibility() {
+            if ("Notification" in window && Notification.permission === "granted") {
+                $('#noti-show-guide-btn').hide();
+            } else {
+                $('#noti-show-guide-btn').show();
+            }
+        }
+        updateNotificationGuideVisibility();
+
+        function showNotificationSetupModal() {
+            var currentOrigin = window.location.origin;
+            Swal.fire({
+                title: '<div style="font-size: 20px; color: #1e293b; font-weight: 700; text-align: left; padding-bottom: 2px;"><i class="fa fa-bell" style="color: #584eab; margin-right: 6px;"></i> Enable Desktop Notifications</div>',
+                width: '640px',
+                padding: '10px 0px',
+                html: `
+                    <div style="text-align: left; font-size: 13px; line-height: 1.6; color: #334155; padding-top: 5px;">
+                        <p style="margin-bottom: 14px; color: #64748b; font-size: 13px;">Follow these 3 quick steps in Google Chrome / Microsoft Edge to receive real-time ticket alerts:</p>
+
+                        <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
+                            <div style="font-weight: 600; color: #1e293b; margin-bottom: 3px; font-size: 13px;">Step 1: Open Chrome Flags</div>
+                            <div style="font-size: 12px; color: #64748b; margin-bottom: 6px;">Copy and paste this into a new browser tab:</div>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <input type="text" readonly value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" id="tdFlagUrl" class="form-control input-sm" style="background:#fff; font-size:12px; font-family:monospace; height: 32px; cursor:pointer;" onclick="this.select();" />
+                                <button type="button" class="btn btn-default btn-sm" id="btnCopyFlag" style="font-weight:600; white-space:nowrap; padding: 4px 12px; font-size:12px; border-color: #cbd5e1;"><i class="fa fa-copy"></i> Copy</button>
+                            </div>
+                        </div>
+
+                        <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
+                            <div style="font-weight: 600; color: #1e293b; margin-bottom: 3px; font-size: 13px;">Step 2: Enable & Enter Server URL</div>
+                            <div style="font-size: 12px; color: #64748b; margin-bottom: 6px;">Change dropdown to <b>Enabled</b> and paste this URL into the text box:</div>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <input type="text" readonly value="` + currentOrigin + `" id="tdOriginUrl" class="form-control input-sm" style="background:#fff; font-size:12px; font-weight:bold; color:#584eab; font-family:monospace; height: 32px; cursor:pointer;" onclick="this.select();" />
+                                <button type="button" class="btn btn-default btn-sm" id="btnCopyOrigin" style="font-weight:600; white-space:nowrap; padding: 4px 12px; font-size:12px; border-color: #cbd5e1;"><i class="fa fa-copy"></i> Copy</button>
+                            </div>
+                        </div>
+
+                        <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px;">
+                            <div style="font-weight: 600; color: #1e293b; margin-bottom: 3px; font-size: 13px;">Step 3: Relaunch Browser</div>
+                            <div style="font-size: 12px; color: #64748b;">Click the blue <b>Relaunch</b> button at the bottom right corner of Chrome.</div>
+                        </div>
+                    </div>
+                `,
+                showCloseButton: true,
+                showConfirmButton: true,
+                confirmButtonText: 'Got it!',
+                confirmButtonColor: '#584eab',
+                didOpen: function () {
+                    $('#btnCopyFlag').on('click', function () {
+                        var input = document.getElementById('tdFlagUrl');
+                        input.select();
+                        navigator.clipboard.writeText(input.value);
+                        var btn = $(this);
+                        btn.html('<i class="fa fa-check text-success"></i> Copied!');
+                        setTimeout(function () { btn.html('<i class="fa fa-copy"></i> Copy'); }, 2000);
+                    });
+
+                    $('#btnCopyOrigin').on('click', function () {
+                        var input = document.getElementById('tdOriginUrl');
+                        input.select();
+                        navigator.clipboard.writeText(input.value);
+                        var btn = $(this);
+                        btn.html('<i class="fa fa-check text-success"></i> Copied!');
+                        setTimeout(function () { btn.html('<i class="fa fa-copy"></i> Copy'); }, 2000);
+                    });
+                }
+            });
+        }
+        window.showNotificationSetupModal = showNotificationSetupModal;
+
+        // Show guide modal on first-time visit if notifications are not granted
+        if (!("Notification" in window) || Notification.permission !== "granted") {
+            if (!localStorage.getItem("td_noti_modal_first_shown")) {
+                localStorage.setItem("td_noti_modal_first_shown", "true");
+                setTimeout(function () {
+                    showNotificationSetupModal();
+                }, 1000);
+            }
+        }
+
+        if ("Notification" in window && Notification.permission !== "granted" && Notification.permission !== "denied") {
+            try {
+                var permPromise = Notification.requestPermission(function() {
+                    updateNotificationGuideVisibility();
+                });
+                if (permPromise && permPromise.then) {
+                    permPromise.then(function() {
+                        updateNotificationGuideVisibility();
+                    });
+                }
+            } catch (e) {}
+        }
+
+        var ticketHub = $.connection.ticketNotificationHub;
+
+        ticketHub.client.notifyNewEvent = function (title, body, ticketId) {
+            // Push Native Desktop Notification
+            if (Notification.permission === "granted") {
+                var notification = new Notification(title, {
+                    body: body,
+                    icon: '/Content/Images/user.png'
+                });
+                notification.onclick = function () {
+                    window.focus();
+                    if (!ticketId || ticketId === 0 || ticketId === '0') {
+                        var tLower = (title || '').toLowerCase();
+                        var bLower = (body || '').toLowerCase();
+                        var canApprover = @(canViewLeaveAppr ? "true" : "false");
+                        // TODO Added By Vishnu 12-10-2026 - Route pending review notifications to LeaveApproval for approvers
+                        var isForApprover = canApprover && (tLower.indexOf('new leave') >= 0 || tLower.indexOf('resubmitted') >= 0 || bLower.indexOf('pending your review') >= 0 || tLower.indexOf('pending hod') >= 0 || tLower.indexOf('pending head') >= 0);
+                        if (isForApprover) {
+                            window.location.href = '@Url.Content("~/leave/LeaveApproval")';
+                        } else {
+                            window.location.href = '@Url.Content("~/leave/LeaveHistory")';
+                        }
+                    } else {
+                        window.location.href = '@Url.Content("~/ticket/")' + ticketId;
+                    }
+                };
+            }
+
+            // Real-time increment layout badge counter
+            var badge = $('.noti-badge');
+            var count = parseInt(badge.text() || "0") + 1;
+            badge.text(count).show();
+
+            // Refresh dropdown list
+            loadNotifications();
+        };
+
+        function timeAgo(dateString) {
+            var date = new Date(dateString);
+            var now = new Date();
+            var seconds = Math.floor((now - date) / 1000);
+            if (seconds < 0) { seconds = 0; }
+
+            var interval = Math.floor(seconds / 31536000);
+            if (interval >= 1) return interval + " year" + (interval > 1 ? "s" : "") + " ago";
+
+            interval = Math.floor(seconds / 2592000);
+            if (interval >= 1) return interval + " month" + (interval > 1 ? "s" : "") + " ago";
+
+            interval = Math.floor(seconds / 86400);
+            if (interval >= 1) return interval + " day" + (interval > 1 ? "s" : "") + " ago";
+
+            interval = Math.floor(seconds / 3600);
+            if (interval >= 1) return interval + " hour" + (interval > 1 ? "s" : "") + " ago";
+
+            interval = Math.floor(seconds / 60);
+            if (interval >= 1) return interval + " min" + (interval > 1 ? "s" : "") + " ago";
+
+            return seconds + " sec" + (seconds !== 1 ? "s" : "") + " ago";
+        }
+
+        // Global holder for selected dates - default to today's date for both From and To
+        var notiStartDate = moment();
+        var notiEndDate = moment();
+
+        function formatDisplayDate(mom) {
+            return mom.format('MMM DD, YYYY');
+        }
+
+        var $startPicker = $('#noti-start-date');
+        var $endPicker = $('#noti-end-date');
+
+        $startPicker.val(formatDisplayDate(notiStartDate));
+        $endPicker.val(formatDisplayDate(notiEndDate));
+
+        // Initialize custom datepicker on notification date inputs
+        if ($.fn.customDatePicker) {
+            $startPicker.customDatePicker({
+                format: 'MMM DD, YYYY',
+                onSelect: function (formatted, date) {
+                    notiStartDate = moment(date);
+                    if (notiStartDate.isAfter(notiEndDate)) {
+                        notiEndDate = notiStartDate.clone();
+                        $endPicker.val(formatDisplayDate(notiEndDate));
+                        var endData = $endPicker.data('customDatePicker');
+                        if (endData) {
+                            endData.selectedDate = notiEndDate.toDate();
+                        }
+                    }
+                    loadNotifications();
+                }
+            });
+
+            $endPicker.customDatePicker({
+                format: 'MMM DD, YYYY',
+                onSelect: function (formatted, date) {
+                    notiEndDate = moment(date);
+                    if (notiEndDate.isBefore(notiStartDate)) {
+                        notiStartDate = notiEndDate.clone();
+                        $startPicker.val(formatDisplayDate(notiStartDate));
+                        var startData = $startPicker.data('customDatePicker');
+                        if (startData) {
+                            startData.selectedDate = notiStartDate.toDate();
+                        }
+                    }
+                    loadNotifications();
+                }
+            });
+        }
+
+        $startPicker.on('change', function () {
+            var val = $(this).val();
+            if (val) {
+                var m = moment(val, ['MMM DD, YYYY', 'MMM D, YYYY', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'], false);
+                if (m.isValid()) {
+                    notiStartDate = m;
+                    loadNotifications();
+                }
+            }
+        });
+
+        $endPicker.on('change', function () {
+            var val = $(this).val();
+            if (val) {
+                var m = moment(val, ['MMM DD, YYYY', 'MMM D, YYYY', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'], false);
+                if (m.isValid()) {
+                    notiEndDate = m;
+                    loadNotifications();
+                }
+            }
+        });
+
+        // Trigger datepicker when clicking container boxes
+        $('#noti-start-wrap').on('click', function (e) {
+            e.stopPropagation();
+            var picker = $startPicker.data('customDatePicker');
+            if (picker) {
+                picker.show();
+            } else {
+                $startPicker.trigger('focus');
+            }
+        });
+
+        $('#noti-end-wrap').on('click', function (e) {
+            e.stopPropagation();
+            var picker = $endPicker.data('customDatePicker');
+            if (picker) {
+                picker.show();
+            } else {
+                $endPicker.trigger('focus');
+            }
+        });
+
+        // Load notifications from server on start or filter change
+        function loadNotifications() {
+            var filterVal = parseInt($('#noti-status-filter').val() || '0', 10);
+            var url = '@Url.Content("~/notifications/get-unread")';
+            var params = {
+                fromDate: notiStartDate.format('YYYY-MM-DD'),
+                toDate: notiEndDate.format('YYYY-MM-DD'),
+                statusFilter: filterVal
+            };
+
+            $.get(url, params, function (res) {
+                if (res.success) {
+                    var list = res.data;
+                    var badge = $('.noti-badge');
+
+                    // Filter and count only unread notifications for badge
+                    var unreadCount = list.filter(function(n) { return n.IsRead === 0; }).length;
+                    if (unreadCount > 0) {
+                        badge.show();
+                    } else {
+                        badge.hide();
+                    }
+
+                    $('.noti-item').remove(); // Clear previous items
+                    if (list.length > 0) {
+                        $('.noti-empty-msg').hide();
+
+                        function decodeEntities(text) {
+                            if (!text) return '';
+                            var txt = document.createElement('textarea');
+                            txt.innerHTML = text;
+                            return txt.value;
+                        }
+
+                        function escapeHtml(text) {
+                            if (!text) return '';
+                            var div = document.createElement('div');
+                            div.appendChild(document.createTextNode(text));
+                            return div.innerHTML;
+                        }
+
+                        list.forEach(function (item) {
+                            var isUnread = item.IsRead === 0;
+                            var bgColor = isUnread ? '#EDEFFF' : '#ffffff';
+                            var avatarBg = isUnread ? '#4F46E5' : '#F2F4F7';
+                            var avatarColor = isUnread ? '#FFFFFF' : '#475467';
+                            var avatarBorder = isUnread ? '1px solid #4F46E5' : '1px solid var(--border-color)';
+                            var relativeTime = timeAgo(item.RawDate);
+
+                            var rawDesc = item.NotiDescription || '';
+                            var quoteMatch = rawDesc.match(/^[^-]+-\s*["'](.*)["']\s*$/);
+                            if (quoteMatch && quoteMatch[1]) { rawDesc = quoteMatch[1]; }
+
+                            var isLeave = item.NotificationType === 'Leave' || item.TicketID === 0 || (item.LeaveAppId && item.LeaveAppId > 0) || (item.TicketTitle && item.TicketTitle.indexOf('Leave') > -1);
+
+                            var safeUserName = escapeHtml(item.UserName || 'User');
+                            var cleanDesc = decodeEntities(rawDesc);
+                            if (isLeave) {
+                                // Strip leading application code like "2026-00040) - ", "LV-2026-00040) - ", or "40) - "
+                                cleanDesc = cleanDesc.replace(/^(?:\[?LV-[0-9\-]+\]?\)?\s*-\s*|[0-9]{4}-[0-9]+\)?\s*-\s*|\d+\)\s*-\s*)/i, '').trim();
+                            }
+                            var safeDesc = escapeHtml(cleanDesc);
+
+                            var rawTitle = item.TicketTitle || (isLeave ? 'New Leave Application' : ('Ticket #' + item.TicketID));
+                            if (isLeave) {
+                                // Strip trailing "(LV", "(LV)", or orphan brackets
+                                rawTitle = rawTitle.replace(/\s*\(\s*LV\s*(?:\-[0-9\-]+)?\s*\)?/gi, '').replace(/\s*\(\s*\)$/, '').trim();
+                            }
+                            var safeTicketTitle = escapeHtml(rawTitle);
+
+                            var safeProject = escapeHtml(item.ProjectName || 'General');
+                            var safeStatus = escapeHtml(item.Status || 'Active');
+                            var safePoc = escapeHtml(item.PocName || 'Unassigned');
+                            var initial = (item.UserName || 'U').trim().charAt(0).toUpperCase();
+                            var formattedTicketId = '#' + item.TicketID;
+                            var toggleReadText = isUnread ? 'Mark as Read' : 'Mark as Unread';
+                            var toggleReadAction = isUnread ? 'read' : 'unread';
+
+                            // Status badge color
+                            var sl = safeStatus.toLowerCase();
+                            var sbStyle = 'background:#F2F4F7;color:#344054;border:1px solid var(--border-color);';
+                            if (sl.indexOf('resolved') > -1) sbStyle = 'background:#FEF0C7;color:#B54708;border:1px solid #FEDF89;';
+                            else if (sl.indexOf('hold') > -1) sbStyle = 'background:#F2F4F7;color:#344054;border:1px solid var(--border-color);';
+                            else if (sl.indexOf('active') > -1 || sl.indexOf('open') > -1 || sl.indexOf('progress') > -1) sbStyle = 'background:#ECFDF3;color:#027A48;border:1px solid #A6F4C5;';
+                            else if (sl.indexOf('closed') > -1 || sl.indexOf('completed') > -1 || sl.indexOf('cancel') > -1) sbStyle = 'background:#F2F4F7;color:#344054;border:1px solid var(--border-color);';
+                            else if (sl.indexOf('more') > -1 || sl.indexOf('info') > -1) sbStyle = 'background:#EFF8FF;color:#175CD3;border:1px solid #B2DDFF;';
+
+                            var isTeam = item.NotificationType === 'Team' || (item.ProjectName && item.ProjectName.indexOf('Team') > -1);
+                            var isLeave = !isTeam && (item.NotificationType === 'Leave' || item.TicketID === 0 || (item.LeaveAppId && item.LeaveAppId > 0) || (item.TicketTitle && item.TicketTitle.indexOf('Leave') > -1));
+                            var notiIdLabel = isTeam ? '<span style="color:#4F46E5;font-weight:700;">Role: Reporting Head</span>' : (isLeave ? ('Leave #' + (item.LeaveAppId || 'App')) : ('Ticket ID: &nbsp;<span style="color:#4F46E5;font-weight:600;">' + formattedTicketId + '</span>'));
+                            var notiProjectLabel = isTeam ? 'Module: &nbsp;<span style="color:#101828;font-weight:600;">User Administration</span>' : (isLeave ? 'Module: &nbsp;<span style="color:#101828;font-weight:600;">Leave Management</span>' : ('Project: &nbsp;<span style="color:#101828;font-weight:600;">' + safeProject + '</span>'));
+                            var pocRowHtml = (isLeave || isTeam) ? '' : ('<div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#667085;font-size:11.5px;">' + notiProjectLabel + '</span><span style="color:#667085;font-size:11.5px;">POC: &nbsp;<span style="color:#101828;font-weight:600;">' + safePoc + '</span></span></div>');
+                            var leaveRowHtml = (isLeave || isTeam) ? ('<div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#667085;font-size:11.5px;">' + notiProjectLabel + '</span></div>') : '';
+
+                            var html =
+                            '<li class="noti-item" style="border-bottom:1px solid #F2F4F7;background:' + bgColor + ';">' +
+                              '<a href="#" class="noti-link" data-id="' + item.NotificationID + '" data-ticketid="' + item.TicketID + '" data-type="' + (item.NotificationType || (isTeam ? 'Team' : (isLeave ? 'Leave' : 'Ticket'))) + '" data-leaveid="' + (item.LeaveAppId || 0) + '" data-title="' + safeTicketTitle + '" data-desc="' + safeDesc + '" data-status="' + safeStatus + '" style="text-decoration:none;color:inherit;display:block;padding:14px 18px 14px 18px;">' +
+                                '<table style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;"><tr>' +
+                                  // Avatar column
+                                  '<td style="width:38px;vertical-align:top;padding:0 10px 0 0;">' +
+                                    '<div style="width:34px;height:34px;border-radius:50%;background:' + avatarBg + ';color:' + avatarColor + ';font-weight:700;font-size:14px;border:' + avatarBorder + ';display:flex;align-items:center;justify-content:center;">' + initial + '</div>' +
+                                  '</td>' +
+                                  // Content column
+                                  '<td style="vertical-align:top;padding:0;">' +
+                                    // Name + time + Mark as Read/Unread
+                                    '<div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:2px;">' +
+                                      '<div>' +
+                                        '<span style="font-weight:700;font-size:13.5px;color:#101828;">' + safeUserName + '</span> ' +
+                                        '<span style="font-size:12px;color:#98A2B3;font-weight:400;">' + relativeTime + '</span>' +
+                                      '</div>' +
+                                      '<a href="#" class="btn-toggle-noti-read" data-id="' + item.NotificationID + '" data-action="' + toggleReadAction + '" style="font-size:12px;font-weight:500;color:#4F46E5;text-decoration:none;white-space:nowrap;margin-left:10px;">' + toggleReadText + '</a>' +
+                                    '</div>' +
+                                    // Description
+                                    '<div style="font-size:13px;color:#475467;line-height:1.4;margin-bottom:8px;word-break:break-word;overflow-wrap:break-word;">' + safeDesc + '</div>' +
+                                    // Ticket / Leave Card
+                                    '<div style="background:#FFFFFF;border:1px solid #E4E7EC;border-radius:8px;padding:10px 12px;">' +
+                                      '<div style="font-weight:600;color:#101828;font-size:13.5px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + safeTicketTitle + '</div>' +
+                                      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
+                                        '<span style="color:#667085;font-size:11.5px;">' + ((isLeave || isTeam) ? '<span style="color:#4F46E5;font-weight:700;">' + notiIdLabel + '</span>' : notiIdLabel) + '</span>' +
+                                        '<span style="color:#667085;font-size:11.5px;">Status: &nbsp;<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:10.5px;font-weight:600;line-height:18px;' + sbStyle + '">' + safeStatus + '</span></span>' +
+                                      '</div>' +
+                                      pocRowHtml +
+                                      leaveRowHtml +
+                                    '</div>' +
+                                  '</td>' +
+                                '</tr></table>' +
+                              '</a>' +
+                            '</li>';
+                            $('.noti-items-container').append(html);
+                        });
+                    } else {
+                        $('.noti-empty-msg').show();
+                    }
+                }
+            });
+        }
+
+        $('#noti-status-filter').on('change', function () {
+            loadNotifications();
+        });
+
+        loadNotifications();
+
+        // Prevent dropdown close when interacting with the date inputs
+        $('.noti-filter-form').on('click', function(e) {
+            e.stopPropagation();
+        });
+
+        // Handle notification click to mark read and redirect
+        $(document).on('click', '.noti-link', function (e) {
+            if ($(e.target).hasClass('btn-toggle-noti-read') || $(e.target).closest('.btn-toggle-noti-read').length > 0) {
+                return; // Handled by btn-toggle-noti-read click handler
+            }
+            e.preventDefault();
+            var id = $(this).data('id');
+            var ticketId = $(this).data('ticketid');
+            var notiType = $(this).data('type');
+            var leaveId = parseInt($(this).data('leaveid'), 10) || 0;
+            var notiTitle = String($(this).data('title') || '').toLowerCase();
+            var notiDescAttr = String($(this).data('desc') || '').toLowerCase();
+            var notiStatus = String($(this).data('status') || '').toLowerCase();
+            var canApproverReview = @(canViewLeaveAppr ? "true" : "false");
+
+            $.post('@Url.Content("~/notifications/mark-read")', { id: id }, function (res) {
+                if (res.success) {
+                    if (notiType === 'Team') {
+                        window.location.href = '@Url.Content("~/leave/LeaveApproval")';
+                    } else if (notiType === 'Leave' || ticketId === 0 || ticketId === '0' || leaveId > 0) {
+                        var notiDesc = (notiDescAttr || String($(this).find('.noti-item div, div').text() || '')).toLowerCase();
+
+                        // Check if this notification is for the current user's OWN leave application:
+                        // Personal leave notifications always state "your leave application" or "your leave request".
+                        // Subordinate notifications are sent to the approver (Head/HOD) about an employee's leave.
+                        var isOwnLeave = notiDesc.indexOf('your leave') >= 0;
+
+                        if (canApproverReview && !isOwnLeave) {
+                            // Approver viewing a SUBORDINATE's leave notification:
+                            // Opens LeaveApproval where "All Employees Leave Records" grid is shown and the quick drawer opens for that application
+                            var leaveApprovalUrl = '@Url.Content("~/leave/LeaveApproval")';
+                            if (leaveId > 0) {
+                                leaveApprovalUrl += '?id=' + leaveId;
+                            }
+                            window.location.href = leaveApprovalUrl;
+                        } else {
+                            // Current user viewing THEIR OWN leave application:
+                            // Opens My Leave History where "Apply for Leave" button and drawer are available
+                            var myLeaveHistoryUrl = '@Url.Content("~/leave/LeaveHistory")';
+                            if (leaveId > 0) {
+                                myLeaveHistoryUrl += '?id=' + leaveId;
+                            }
+                            window.location.href = myLeaveHistoryUrl;
+                        }
+                    } else {
+                        window.location.href = '@Url.Content("~/ticket/")' + ticketId;
+                    }
+                }
+            });
+        });
+
+        // Handle Mark as Read / Mark as Unread individual toggle click
+        $(document).on('click', '.btn-toggle-noti-read', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var $btn = $(this);
+            var id = $btn.data('id');
+            var action = $btn.data('action');
+            var targetUrl = action === 'read' ? '@Url.Content("~/notifications/mark-read")' : '@Url.Content("~/notifications/mark-unread")';
+
+            $.post(targetUrl, { id: id }, function (res) {
+                if (res && res.success) {
+                    loadNotifications();
+                }
+            });
+        });
+
+        // Handle Mark All as Read click event
+        $(document).on('click', '#noti-mark-all-read', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var $btn = $(this);
+            var originalHtml = $btn.html();
+            $btn.html('<i class="fa fa-spinner fa-spin" style="margin-right: 4px;"></i> Marking...');
+
+            $.ajax({
+                url: '@Url.Content("~/notifications/mark-all-read")',
+                type: 'POST',
+                dataType: 'json',
+                success: function (res) {
+                    $btn.html(originalHtml);
+                    if (res && res.success) {
+                        // Mark items in UI as read immediately
+                        $('.noti-unread-indicator').hide();
+                        $('.noti-item').css({ 'background-color': '#ffffff', 'border-left': 'none' });
+                        $('.noti-badge').hide();
+                        // Refresh notifications list from server
+                        loadNotifications();
+                    }
+                },
+                error: function (xhr, status, error) {
+                    $btn.html(originalHtml);
+                    console.error('Error marking all notifications as read:', error);
+                }
+            });
+        });
+
+        // Setup alerts guide link click
+        $(document).on('click', '#noti-show-guide-btn', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            showNotificationSetupModal();
+        });
+
+        // Explicit toggle handler for bell notification dropdown (manually managing 'open' state)
+        $('.noti-dropdown-trigger').off('click').on('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            updateNotificationGuideVisibility();
+            if ("Notification" in window && Notification.permission === "default") {
+                try {
+                    var permPromise = Notification.requestPermission(function() {
+                        updateNotificationGuideVisibility();
+                    });
+                    if (permPromise && permPromise.then) {
+                        permPromise.then(function() {
+                            updateNotificationGuideVisibility();
+                        });
+                    }
+                } catch (e) {}
+            }
+            var $dropdown = $(this).closest('li.dropdown.noti-dropdown');
+            $dropdown.toggleClass('open');
+        });
+
+        // Close dropdown only if clicked outside notifications dropdown and calendar popups
+        $(document).on('click', function (e) {
+            var $target = $(e.target);
+            var insideNoti = $target.closest('.noti-dropdown').length > 0;
+            var insidePicker = $target.closest('.kira-custom-datepicker-popup, .datepicker').length > 0;
+            var isDetached = !$.contains(document.documentElement, e.target);
+            var isPickerCell = $target.closest('.kdp-day-cell, .kdp-picker-item, .kdp-nav-btn, .kdp-dropdown-btn, .kira-custom-datepicker-popup, .day, .month, .year, .datepicker').length > 0;
+
+            if (!insideNoti && !insidePicker && !isDetached && !isPickerCell) {
+                $('.noti-dropdown').removeClass('open');
+            }
+        });
+
+        if ($.connection && $.connection.hub) {
+            $.connection.hub.logging = false;
+
+            // Cleanly stop SignalR on page unload to immediately free browser TCP sockets and avoid lingering long polls
+            $(window).on('beforeunload pagehide', function () {
+                try {
+                    $.connection.hub.stop(false, true);
+                } catch (e) {}
+            });
+
+            // Start SignalR with all supported transports: WebSockets -> Server-Sent Events -> Long Polling
+            $.connection.hub.start({ transport: ['webSockets', 'serverSentEvents', 'longPolling'] }).done(function () {
+                // SignalR Connected
+            }).fail(function () {
+                // Graceful fallback
+            });
+        }
+    });
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sweetalert2/11.10.6/sweetalert2.all.min.js"></script>
+  <script type="text/javascript">
+    Globalize.culture(window.currentCulture);
+
+    //Fix to decimal separator validation
+    var _number = $.validator.methods.number;
+    $.validator.methods.number = function (value, element) {
+      return _number.call(this, Globalize.parseFloat(value), element);
+    };
+    var _range = $.validator.methods.range;
+    $.validator.methods.range = function (value, element, param) {
+      return _range.call(this, Globalize.parseFloat(value), element, param);
+    };
+  </script>
+  @RenderSection("scripts", required: false)
+
+  <style>
+    .kira-custom-datepicker-popup {
+      z-index: 100100 !important;
+    }
+
+    /* Global Modern Select2 Dropdown Styles matching modern KIRA UI */
+    .select2-drop-mask {
+      z-index: 100040 !important;
+    }
+
+    .select2-drop {
+      border-radius: 12px !important;
+      border: 1px solid #E2E8F0 !important;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+      padding: 8px !important;
+      margin-top: 4px !important;
+      background: #ffffff !important;
+      box-sizing: border-box !important;
+      z-index: 100050 !important;
+    }
+
+      .select2-drop.select2-drop-active {
+        border: 1px solid #E2E8F0 !important;
+      }
+
+      .select2-drop .select2-search {
+        padding: 4px 4px 8px 4px !important;
+        position: relative !important;
+        display: block !important;
+      }
+
+        .select2-drop .select2-search:before {
+          display: none !important;
+        }
+
+        .select2-drop .select2-search .select2-input,
+        .select2-drop .select2-search input,
+        .select2-drop .select2-search input:focus,
+        input.select2-input {
+          height: 38px !important;
+          border: 1px solid #CBD5E1 !important;
+          border-radius: 8px !important;
+          font-size: 13.5px !important;
+          color: #101828 !important;
+          padding: 6px 12px 6px 36px !important;
+          background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'%3E%3C/circle%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'%3E%3C/line%3E%3C/svg%3E") no-repeat 11px center !important;
+          background-size: 14px 14px !important;
+          box-shadow: none !important;
+          outline: none !important;
+          box-sizing: border-box !important;
+          width: 100% !important;
+        }
+
+          .select2-drop .select2-search .select2-input:focus,
+          .select2-drop .select2-search input:focus {
+            border-color: #3B82F6 !important;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12) !important;
+          }
+
+      .select2-drop .select2-results {
+        max-height: 220px !important;
+        padding: 2px 0 0 0 !important;
+        margin: 0 !important;
+        overflow-y: auto !important;
+        scrollbar-width: thin !important;
+        scrollbar-color: #CBD5E1 transparent !important;
+        background: transparent !important;
+        list-style: none !important;
+      }
+
+        .select2-drop .select2-results::-webkit-scrollbar {
+          width: 5px !important;
+        }
+
+        .select2-drop .select2-results::-webkit-scrollbar-thumb {
+          background: #CBD5E1 !important;
+          border-radius: 4px !important;
+        }
+
+        .select2-drop .select2-results .select2-result,
+        .select2-results .select2-result {
+          background: transparent !important;
+          background-color: transparent !important;
+          margin-bottom: 2px !important;
+          padding: 0 !important;
+          color: inherit !important;
+          cursor: pointer !important;
+          user-select: none !important;
+          list-style: none !important;
+        }
+
+        .select2-drop .select2-results .select2-result-label,
+        .select2-results .select2-result-label {
+          padding: 8px 12px !important;
+          font-size: 14px !important;
+          font-weight: 500 !important;
+          color: #334155 !important;
+          border-radius: 6px !important;
+          margin-bottom: 2px !important;
+          line-height: normal !important;
+          cursor: pointer !important;
+          user-select: none !important;
+          transition: all 0.12s ease !important;
+          background: transparent !important;
+          display: block !important;
+        }
+
+        .select2-drop .select2-results .select2-highlighted > .select2-result-label,
+        .select2-results .select2-highlighted > .select2-result-label {
+          background-color: #EFF6FF !important;
+          color: #3B7DFD !important;
+          font-weight: 600 !important;
+        }
+
+        .select2-drop .select2-results .select2-selected,
+        .select2-results .select2-selected {
+          display: list-item !important;
+        }
+  </style>
+
+  <script type="text/javascript">
+    var isClosingTicketModal = false;
+
+    window.closeTicketModal = function () {
+      if (isClosingTicketModal) return;
+      isClosingTicketModal = true;
+
+      try {
+        if (window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
+          window.jQuery('select').each(function () {
+            try {
+              if (window.jQuery(this).data('select2')) {
+                window.jQuery(this).select2('close');
+              }
+            } catch (err) { }
+          });
+        }
+      } catch (e) { }
+
+      try {
+        window.jQuery('.select2-drop, #select2-drop, .select2-drop-mask, #select2-drop-mask').hide();
+        window.jQuery('.select2-container').removeClass('select2-dropdown-open select2-drop-above select2-container-active');
+        window.jQuery('.select2-drop-active').removeClass('select2-drop-active').hide();
+      } catch (e) { }
+
+      try {
+        window.jQuery('.toolbar-custom-dropdown').removeClass('open');
+      } catch (e) { }
+
+      try {
+        if (window.closeActiveCustomDatePicker) {
+          window.closeActiveCustomDatePicker();
+        }
+        window.jQuery('.kira-custom-datepicker-popup').removeClass('open');
+        if (window.jQuery && window.jQuery.fn && window.jQuery.fn.datepicker) {
+          window.jQuery('.datepicker').hide();
+        }
+      } catch (e) { }
+
+      try {
+        window.jQuery('#ticketModal').modal('hide');
+      } catch (e) { }
+
+      setTimeout(function () {
+        isClosingTicketModal = false;
+        if (!window.jQuery('.modal.in, .modal.show').length) {
+          window.jQuery('.modal-backdrop').remove();
+          window.jQuery('body').removeClass('modal-open');
+        }
+      }, 400);
+    };
+    window.dismissAllModalDropdowns = window.closeTicketModal;
+
+    $(document).ready(function () {
+      if ($.fn.modal && $.fn.modal.Constructor && $.fn.modal.Constructor.DEFAULTS) {
+        $.fn.modal.Constructor.DEFAULTS.backdrop = 'static';
+        $.fn.modal.Constructor.DEFAULTS.keyboard = false;
+      }
+
+      // Initialize shadcn-styled tooltips globally for data-toggle="tooltip" and data-tooltip="..."
+      $(document).tooltip({
+        selector: '[data-toggle="tooltip"], [data-tooltip]',
+        title: function () {
+          return $(this).attr('data-tooltip') || $(this).attr('title') || $(this).attr('data-original-title');
+        },
+        container: 'body'
+      });
+
+      // Clean up all dropdowns on modal hidden
+      $(document).on('hidden.bs.modal', '#ticketModal', function () {
+        try {
+          if (window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
+            window.jQuery('select').each(function () {
+              try {
+                if (window.jQuery(this).data('select2')) {
+                  window.jQuery(this).select2('close');
+                }
+              } catch (err) { }
+            });
+          }
+          window.jQuery('.select2-drop, #select2-drop, .select2-drop-mask, #select2-drop-mask').hide();
+          window.jQuery('.select2-container').removeClass('select2-dropdown-open select2-drop-above select2-container-active');
+          if (window.closeActiveCustomDatePicker) {
+            window.closeActiveCustomDatePicker();
+          }
+          window.jQuery('.kira-custom-datepicker-popup').removeClass('open');
+          window.jQuery('.toolbar-custom-dropdown').removeClass('open');
+        } catch (e) { }
+      });
+
+      $(document).on('click', '.modern-modal-close, .activity-btn-cancel, #ticketModal [data-dismiss="modal"]', function (e) {
+        e.preventDefault();
+        window.closeTicketModal();
+      });
+
+      // When clicking or focusing on any datepicker input or calendar icon, close any open select2 dropdowns
+      $(document).on('mousedown focus click', '.kira-date-input-wrap, .custom-date-field, .activity-date-control, input.datepicker, .kira-date-icon, .activity-date-icon', function () {
+        try {
+          if (window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
+            window.jQuery('select').select2('close');
+          }
+        } catch (e) { }
+        window.jQuery('.toolbar-custom-dropdown').removeClass('open');
+      });
+
+      // When opening any select2 dropdown, close active datepicker
+      $(document).on('select2-opening', 'select', function (e) {
+        if (window.closeActiveCustomDatePicker) {
+          window.closeActiveCustomDatePicker();
+        }
+        window.jQuery('.kira-custom-datepicker-popup').removeClass('open');
+        window.jQuery('.toolbar-custom-dropdown').removeClass('open');
+      });
+
+      // Clear field validation error message when user changes field selection or types input
+      $(document).on('change input select2-selecting', 'select, input, textarea', function () {
+        var $field = $(this);
+        var $group = $field.closest('.activity-form-group, .form-group, div');
+        if ($group.length) {
+          $group.find('.field-validation-error, .text-danger, span[data-valmsg-for]').empty().removeClass('field-validation-error').addClass('field-validation-valid');
+        }
+      });
+
+      // Immediately highlight the clicked top navigation menu item
+      $(document).on('click', '#mainNav .navbar-nav > li > a', function () {
+        var $li = $(this).closest('li');
+        if (!$li.hasClass('dropdown')) {
+          $('#mainNav .navbar-nav > li').removeClass('active');
+          $('#mainNav .navbar-nav > li > a').removeClass('kira-nav-active');
+          $li.addClass('active');
+          $(this).addClass('kira-nav-active');
+        }
+      });
+
+      // Handle Bootstrap dropdown open/close on top navbar
+      $(document).on('show.bs.dropdown', '#mainNav .navbar-nav > li.dropdown', function () {
+        $('#mainNav .navbar-nav').addClass('has-open-dropdown');
+        $(this).find('> a').addClass('kira-nav-active');
+      });
+
+      $(document).on('hide.bs.dropdown', '#mainNav .navbar-nav > li.dropdown', function () {
+        $('#mainNav .navbar-nav').removeClass('has-open-dropdown');
+        $(this).find('> a').removeClass('kira-nav-active');
+      });
+
+      // Global custom datepicker auto-initialization for common date fields
+      if (window.initCustomDatePicker) {
+        window.initCustomDatePicker('input.datepicker:not(#liveDateRange):not(.no-custom-datepicker), input.date-picker:not(#liveDateRange):not(.no-custom-datepicker), input.datefield:not(#liveDateRange):not(.no-custom-datepicker), input[name*="Date"]:not(#liveDateRange):not(#dateRangeFrom):not(#dateRangeTo):not(.no-custom-datepicker), input[id*="Date"]:not(#liveDateRange):not(#dateRangeFrom):not(#dateRangeTo):not(.no-custom-datepicker), input[id*="DueDate"], input[id*="TargetDate"], input[id*="ReceivedDate"], input[id*="ResolutionDate"]');
+      }
+
+      // Global ESC Key Listener to close any open modal, popup, dialog, drawer, or overlay
+      $(document).on('keydown', function (e) {
+        if (e.keyCode === 27 || e.key === 'Escape' || e.which === 27) {
+          // Check if any popup, dropdown, or modal is currently visible/open
+          var $visiblePopups = $('.tag-multi-container.open, .kira-custom-datepicker-popup.open, .toolbar-custom-dropdown.open, .select2-container--open');
+          var $visibleModals = $('.modal:visible, .create-user-modal-backdrop:visible, .modal-backdrop-custom:visible, .custom-modal-overlay:visible, .kira-ticket-modal-overlay:visible, div[id*="Modal"].create-user-modal-backdrop:visible');
+
+          // 1. Close active SweetAlert / SweetAlert2 popups
+          if (typeof Swal !== 'undefined' && Swal.isVisible && Swal.isVisible()) {
+            Swal.close();
+            return;
+          }
+
+          // 2. Close dropdowns & datepickers if open
+          if ($visiblePopups.length) {
+            $('.tag-multi-container').removeClass('open');
+            $('.tag-multi-box').removeClass('focused');
+            if (window.jQuery && window.jQuery('.kira-custom-datepicker-popup').length) {
+              window.jQuery('.kira-custom-datepicker-popup').removeClass('open');
+            }
+            if (window.jQuery && window.jQuery('.toolbar-custom-dropdown').length) {
+              window.jQuery('.toolbar-custom-dropdown').removeClass('open');
+            }
+            if ($.fn && $.fn.select2) {
+              $('select').each(function () {
+                if ($(this).data('select2')) {
+                  try { $(this).select2('close'); } catch (err) { }
+                }
+              });
+            }
+            return;
+          }
+
+          // 3. Trigger close/cancel buttons inside visible modals
+          if ($visibleModals.length) {
+            var $closeBtn = $visibleModals.find('.close, .btn-close, [data-dismiss="modal"], [id^="btnCancel"], [id^="btnClose"], .btn-cancel').filter(':visible').first();
+            if ($closeBtn.length) {
+              $closeBtn.trigger('click');
+            } else {
+              $visibleModals.fadeOut(150);
+              $('.modal').modal('hide');
+              $('body').removeClass('modal-open');
+            }
+          }
+        }
+      });
+    });
+  </script>
+</body>
+</html>

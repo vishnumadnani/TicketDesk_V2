@@ -1,0 +1,43 @@
+﻿
+@using TicketDesk.Domain.Model
+@model  Ticket
+@Html.AntiForgeryToken()
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sweetalert2/11.10.6/sweetalert2.all.min.js"></script>
+<script>
+    var TicketID = @Model.TicketId;
+
+    Swal.fire({
+        title: 'Approve this task?',
+        text: 'This will mark the task as approved.',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Yes, approve it',
+        cancelButtonText: 'Cancel'
+    }).then(function (result)
+    {
+      if (result.isConfirmed)
+      {
+         $.ajax({
+              url: '@Url.Action("GetApprovedTask", "TicketActivity")',
+             type: "POST",
+             data: {ticketId: TicketID},
+               success: function (data) {
+               if (data.success) {
+                 Swal.fire('Approved!', 'The task has been approved.', 'success').then(function ()
+                 {
+                       location.reload();
+                 });
+               }
+               else {
+                  Swal.fire('Error', 'Could not approve the task.', 'error');
+               }
+          },
+          error: function (xhr, status, error) {
+              console.log(xhr, status, error);
+              Swal.fire('Error', 'Something went wrong while approving the task.', 'error');
+          }
+       });
+
+      }
+});
+</script>

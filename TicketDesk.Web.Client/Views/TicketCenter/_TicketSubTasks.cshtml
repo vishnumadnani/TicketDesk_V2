@@ -1,0 +1,127 @@
+﻿@model IEnumerable<TicketDesk.Domain.Model.Ticket>
+@using TicketDesk.Localization.Views.TicketActivity
+@using TicketDesk.Domain
+@using TicketDesk.Domain.Model
+@{
+  ViewBag.Title = "Sub Tasks";
+  var displayNames = ViewBag.AssignedDisplayNames as Dictionary<string, string> ?? new Dictionary<string, string>();
+  var projectNames = ViewBag.ProjectNames as Dictionary<int, string> ?? new Dictionary<int, string>();
+}
+@{ var activity = ViewBag.Activity as TicketActivity? ?? TicketActivity.None; // pick a sensible default
+        var ajaxOptions = new AjaxOptions { UpdateTargetId = "activityPanel", OnBegin = "editTicket.beginActivity", OnSuccess = "editTicket.completeActivity", OnFailure = "editTicket.failActivity" }; }
+<h3>Sub Tasks of Ticket #@ViewBag.ParentTicketId</h3>
+
+<p>
+  <a href="@Url.Action("Index", "Ticket", new { id = ViewBag.TicketId })" class="btn btn-default">
+    ← Back
+  </a>
+</p>
+
+<div class="col-md-6" style="margin-left:92%;">
+  <button type="button" class="btn btn-success" data-toggle="modal" data-target="#addSubTaskModal">
+    <i class="fa fa-plus"></i> Add New Task
+  </button>
+</div>
+
+<table class="table table-bordered table-hover table-striped">
+  <thead>
+    <tr>
+      <th>Ticket</th>
+      <th>Title</th>
+      <th>ProjectName</th>
+      <th>Status</th>
+      <th>Details</th>
+      <th>Assigned</th>
+      <th>Priority</th>
+      <th>Type</th>
+      <th>Category</th>
+    </tr>
+  </thead>
+  <tbody>
+    @if (Model.Any())
+    {
+      foreach (var item in Model)
+      {
+        <tr>
+          <td>
+            <a href="@Url.Action("Index","Ticket",new{id=item.TicketId})">#@item.TicketId</a>
+          </td>
+          <td>@item.Title</td>
+          <td>@(projectNames.ContainsKey(item.ProjectId) ? projectNames[item.ProjectId] : "")</td>
+          <td>@item.TicketStatus</td>
+          <td>@Html.Raw(item.Details)</td>
+          <td>
+            @(item.AssignedTo != null && displayNames.ContainsKey(item.AssignedTo)
+                            ? displayNames[item.AssignedTo]
+                            : item.AssignedTo)
+          </td>
+          <td>@item.Priority</td>
+          <td>@item.TicketType</td>
+          <td>@item.Category</td>
+        </tr>
+      }
+    }
+    else
+    {
+      <tr>
+        <td colspan="9" class="text-center">No Sub Tasks Found</td>
+      </tr>
+    }
+  </tbody>
+</table>
+
+<!-- Modal -->
+<div class="modal fade" id="addSubTaskModal" tabindex="-1" role="dialog" aria-labelledby="addSubTaskLabel" style="margin-top:100px;">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-primary">
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
+        <h4 class="modal-title" id="addSubTaskLabel">Add New Sub Task</h4>
+      </div>
+      <div class="modal-body">
+        @Html.Partial("_AddSubTaskForm", new TicketDesk.Domain.Model.Ticket())
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+        <!-- ✅ Corrected button id -->
+        <button type="submit" class="btn btn-success" tabindex="25">@activity.GetDisplayName()</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+@section scripts {
+  <script>
+    $(function () {
+      debugger
+      // Footer button lives outside the <form>, so trigger submit manually.
+      $(document).on('click', '#btnSaveSubTask', function (e) {
+        e.preventDefault();
+        $('#frmAddSubTask').trigger('submit');
+      });
+
+      $(document).on('submit', '#frmAddSubTask', function (e) {
+        e.preventDefault();
+        var $form = $(this);
+        var $submitBtn = $('#btnSaveSubTask').prop('disabled', true);
+
+        $.ajax({
+          url: $form.attr('action'),
+          type: 'POST',
+          data: $form.serialize()
+        }).done(function (result) {
+          if (result && result.success) {
+            $('#addSubTaskModal').modal('hide');
+            location.reload();
+          } else {
+            $('#addSubTaskModal .modal-body').html(result);
+          }
+        }).fail(function (xhr) {
+          $('#addSubTaskModal .modal-body').html(xhr.responseText);
+        }).always(function () {
+          $submitBtn.prop('disabled', false);
+        });
+      });
+    });
+  </script>
+}

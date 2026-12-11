@@ -1,0 +1,2131 @@
+@using TicketDesk.Domain.Model
+@using TicketDesk.Web.Client.Models
+@using TicketDesk.Web.Identity
+@using Microsoft.AspNet.Identity
+@model TicketCenterListViewModel
+@{
+  var newTicket = new Ticket
+  {
+    Owner = Context.User.Identity.IsAuthenticated ? Context.User.Identity.Name : null,
+    IsHtml = true
+  };
+  var tempModalId = Guid.NewGuid();
+  var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+  var currentUserId = User.Identity.IsAuthenticated ? User.Identity.GetUserId() : null;
+  bool canCreateTicket = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "ticket", "new", true);
+}
+@if (canCreateTicket)
+{
+
+  <style>
+    /* New Ticket Modal Styles & Full-Page Backdrop Overlay */
+    .modal-backdrop,
+    .modal-backdrop.in,
+    .modal-backdrop.fade.in {
+      position: fixed !important;
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      background-color: rgba(15, 23, 42, 0.65) !important;
+      opacity: 1 !important;
+      z-index: 1055 !important;
+    }
+
+    #newTicketModal.modal {
+      z-index: 1060 !important;
+      text-align: center !important;
+      padding: 0 !important;
+    }
+
+      #newTicketModal.modal:before {
+        content: '';
+        display: inline-block;
+        height: 100%;
+        vertical-align: middle;
+        margin-right: -4px;
+      }
+
+    .kira-ticket-modal .modal-dialog {
+      display: inline-block !important;
+      text-align: left !important;
+      vertical-align: middle !important;
+      max-width: 920px;
+      width: 94%;
+      margin: 30px auto !important;
+    }
+
+    .kira-ticket-modal .modal-content {
+      border-radius: 16px !important;
+      border: none !important;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25) !important;
+      background: var(--white) !important;
+      padding: 0 !important;
+      overflow: hidden;
+    }
+
+    .kira-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border-color);
+      background: var(--white);
+    }
+
+    .kira-modal-title {
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--black);
+      margin: 0;
+    }
+
+    .kira-modal-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .kira-btn-create {
+      padding: 10px 18px;
+    }
+
+    .kira-btn-cancel {
+      background: var(--white);
+      color: #475569;
+      border: 1px solid #e2e8f0;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      outline: none;
+    }
+
+      .kira-btn-cancel:hover {
+        background: #f8fafc;
+        border-color: var(--border-color);
+        color: #1e293b;
+      }
+
+    .kira-btn-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: #64748b;
+      cursor: pointer;
+      padding: 0;
+      transition: all 0.15s ease;
+      outline: none;
+    }
+
+      .kira-btn-close:hover {
+        background-color: #f1f5f9;
+        border-color: #e2e8f0;
+        color: var(--black);
+      }
+
+      .kira-btn-close:active {
+        background-color: #e2e8f0;
+        transform: scale(0.96);
+      }
+
+      .kira-btn-close svg {
+        width: 20px;
+        height: 20px;
+        display: block;
+        stroke: currentColor;
+      }
+
+    .kira-modal-body {
+      padding: 24px;
+      max-height: calc(88vh - 80px);
+      overflow-y: auto;
+    }
+
+      .kira-modal-body::-webkit-scrollbar {
+        width: 6px;
+      }
+
+      .kira-modal-body::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      .kira-modal-body::-webkit-scrollbar-thumb {
+        background-color: var(--border-color);
+        border-radius: 6px;
+      }
+
+    /* Strict Reset of Form Groups and Global input/select inside modal to kill double borders */
+    .kira-ticket-modal .kira-form-group {
+      margin-bottom: 16px !important;
+      position: relative !important;
+      border: none !important;
+      background: transparent !important;
+      padding: 0 !important;
+      box-shadow: none !important;
+    }
+
+    .kira-ticket-modal select.select2-offscreen,
+    .kira-ticket-modal input.select2-offscreen {
+      display: none !important;
+      position: absolute !important;
+      width: 0 !important;
+      height: 0 !important;
+      border: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    /* Single clean inputs with uniform 14px left spacing */
+    .kira-ticket-modal .kira-form-control,
+    .kira-ticket-modal input[type="text"].kira-form-control,
+    .kira-ticket-modal input.kira-form-control,
+    .kira-ticket-modal input#popupTitleInput,
+    .kira-ticket-modal input#popupRequiredBy,
+    .kira-ticket-modal input#popupDueDate {
+      width: 100% !important;
+      height: 40px !important;
+      line-height: 38px !important;
+      border: 1px solid var(--border-color) !important;
+      border-radius: 8px !important;
+      padding: 0 14px !important;
+      font-size: 14px !important;
+      color: var(--black) !important;
+      background-color: var(--white) !important;
+      outline: none !important;
+      box-shadow: none !important;
+      box-sizing: border-box !important;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+    }
+
+      .kira-ticket-modal .kira-form-control::placeholder,
+      .kira-ticket-modal input.kira-form-control::placeholder {
+        color: var(--gray) !important;
+        font-size: 14px !important;
+      }
+
+      .kira-ticket-modal .kira-form-control:focus,
+      .kira-ticket-modal input[type="text"].kira-form-control:focus {
+        border-color: #3b82f6 !important;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+        background-color: var(--white) !important;
+      }
+
+    /* Grid Layouts */
+    .kira-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .kira-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+
+    /* Date Input with Icon */
+    .kira-date-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+      border: none !important;
+      padding: 0 !important;
+      background: transparent !important;
+    }
+
+      .kira-date-input-wrap input {
+        padding: 0 36px 0 14px !important;
+        cursor: pointer;
+      }
+
+      .kira-date-input-wrap .kira-date-icon {
+        position: absolute;
+        right: 12px;
+        color: var(--gray);
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+      }
+
+    /* Rich Text / Details Box */
+    /* Rich Text / Details Box */
+    .kira-editor-box {
+      border: 1px solid var(--border-color) !important;
+      border-radius: 8px !important;
+      background: var(--white) !important;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+      overflow: visible !important;
+      position: relative;
+      z-index: 50;
+      box-shadow: none !important;
+    }
+
+      .kira-editor-box:focus-within {
+        border-color: #3b82f6 !important;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+      }
+
+    .kira-editor-content {
+      min-height: 85px;
+      padding: 12px 14px;
+      font-size: 14px;
+      color: var(--black);
+      outline: none;
+      overflow-y: auto;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+
+      .kira-editor-content:empty:before {
+        content: attr(data-placeholder);
+        color: var(--gray);
+        pointer-events: none;
+      }
+
+      .kira-editor-content ol {
+        list-style: decimal !important;
+        list-style-type: decimal !important;
+        padding-left: 24px !important;
+        margin: 4px 0 !important;
+      }
+
+        .kira-editor-content ol > li {
+          list-style: decimal !important;
+          list-style-type: decimal !important;
+          display: list-item !important;
+          margin-bottom: 2px !important;
+        }
+
+      .kira-editor-content ul {
+        list-style: disc !important;
+        list-style-type: disc !important;
+        padding-left: 24px !important;
+        margin: 4px 0 !important;
+      }
+
+        .kira-editor-content ul > li {
+          list-style: disc !important;
+          list-style-type: disc !important;
+          display: list-item !important;
+          margin-bottom: 2px !important;
+        }
+
+      .kira-editor-content h3 {
+        font-size: 18px !important;
+        font-weight: 700 !important;
+        margin: 8px 0 4px 0 !important;
+        color: var(--black) !important;
+      }
+
+      .kira-editor-content p {
+        margin: 4px 0 !important;
+      }
+
+    .kira-editor-toolbar {
+      display: flex !important;
+      align-items: center !important;
+      gap: 6px !important;
+      padding: 8px 12px !important;
+      border-top: 1px solid #f1f5f9 !important;
+      background: #ffffff !important;
+      flex-wrap: wrap !important;
+      position: relative !important;
+      z-index: 60;
+      overflow: visible !important;
+    }
+
+    .m-toolbar-btn {
+      background: transparent !important;
+      border: none !important;
+      color: #334155 !important;
+      font-size: 13.5px !important;
+      min-width: 24px !important;
+      height: 24px !important;
+      padding: 0 3px !important;
+      border-radius: 4px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      cursor: pointer !important;
+      transition: all 0.12s ease !important;
+      line-height: 1 !important;
+    }
+
+      .m-toolbar-btn:hover {
+        background: #F1F5F9 !important;
+        color: var(--black) !important;
+      }
+
+      .m-toolbar-btn.active {
+        background: #EBF2FE !important;
+        color: #3B82F6 !important;
+        font-weight: 700 !important;
+        border-radius: 6px !important;
+      }
+
+        .m-toolbar-btn.active svg {
+          stroke: #3B82F6 !important;
+        }
+
+          .m-toolbar-btn.active svg text,
+          .m-toolbar-btn.active svg circle {
+            fill: #3B82F6 !important;
+          }
+
+    .m-toolbar-divider {
+      width: 1px !important;
+      height: 16px !important;
+      background: #E2E8F0 !important;
+      margin: 0 2px !important;
+      flex-shrink: 0 !important;
+    }
+
+    .toolbar-custom-dropdown {
+      position: relative !important;
+      display: inline-flex !important;
+      align-items: center !important;
+    }
+
+      .toolbar-custom-dropdown.open {
+        z-index: 100095 !important;
+      }
+
+    .toolbar-custom-trigger {
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 4px !important;
+      background: #ffffff !important;
+      border: 1px solid #E2E8F0 !important;
+      border-radius: 6px !important;
+      padding: 3px 7px !important;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+      color: #334155 !important;
+      cursor: pointer !important;
+      user-select: none !important;
+      transition: all 0.15s ease-in-out !important;
+      line-height: 1 !important;
+      height: 26px !important;
+      box-sizing: border-box !important;
+    }
+
+      .toolbar-custom-trigger:hover,
+      .toolbar-custom-dropdown.open .toolbar-custom-trigger {
+        background-color: #F8FAFC !important;
+        border-color: #CBD5E1 !important;
+        color: var(--black) !important;
+      }
+
+    .toolbar-dropdown-chevron {
+      transition: transform 0.2s ease !important;
+      display: inline-block !important;
+      flex-shrink: 0 !important;
+    }
+
+    .toolbar-custom-dropdown.open .toolbar-dropdown-chevron {
+      transform: rotate(180deg) !important;
+    }
+
+    .toolbar-custom-menu {
+      display: none !important;
+      position: absolute !important;
+      top: calc(100% + 4px) !important;
+      bottom: auto !important;
+      left: 0 !important;
+      right: auto !important;
+      min-width: 60px !important;
+      width: 60px !important;
+      height: auto !important;
+      max-height: 220px !important;
+      background: #ffffff !important;
+      background-color: #ffffff !important;
+      border: 1px solid #E2E8F0 !important;
+      border-radius: 8px !important;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08) !important;
+      z-index: 100099 !important;
+      padding: 4px !important;
+      margin: 0 !important;
+      box-sizing: border-box !important;
+      list-style: none !important;
+      overflow: visible !important;
+    }
+
+    #newTicketColorDropdownWrap .toolbar-custom-menu {
+      min-width: 110px !important;
+      width: auto !important;
+    }
+
+    .toolbar-custom-dropdown.open > .toolbar-custom-menu {
+      display: block !important;
+      visibility: visible !important;
+    }
+
+    .toolbar-custom-item {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 100% !important;
+      height: 28px !important;
+      min-height: 28px !important;
+      max-height: 28px !important;
+      line-height: 28px !important;
+      padding: 0 8px !important;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+      color: #334155 !important;
+      border-radius: 6px !important;
+      margin: 0 0 2px 0 !important;
+      cursor: pointer !important;
+      user-select: none !important;
+      background: transparent !important;
+      transition: all 0.12s ease-in-out !important;
+      box-sizing: border-box !important;
+      position: static !important;
+    }
+
+    #newTicketColorDropdownWrap .toolbar-custom-item {
+      justify-content: flex-start !important;
+      gap: 8px !important;
+    }
+
+    .toolbar-custom-item:last-child {
+      margin-bottom: 0 !important;
+    }
+
+    .toolbar-custom-item:hover {
+      background-color: #F8FAFC !important;
+      color: var(--black) !important;
+    }
+
+    .toolbar-custom-item.selected {
+      background-color: rgba(59, 125, 253, 0.1) !important;
+      color: #3B7DFD !important;
+      font-weight: 600 !important;
+    }
+
+    .toolbar-color-wrap {
+      position: relative !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 24px !important;
+      height: 24px !important;
+      border-radius: 4px !important;
+      cursor: pointer !important;
+      transition: background-color 0.15s ease !important;
+      line-height: 1 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+
+      .toolbar-color-wrap:hover {
+        background-color: #F1F5F9 !important;
+      }
+
+    .toolbar-color-dot {
+      width: 14px !important;
+      height: 14px !important;
+      border-radius: 50% !important;
+      display: inline-block !important;
+      pointer-events: none !important;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15) !important;
+      flex-shrink: 0 !important;
+    }
+
+    .toolbar-native-color-input {
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      opacity: 0 !important;
+      cursor: pointer !important;
+      border: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      z-index: 5 !important;
+    }
+
+    /* Dropzone Upload Box */
+    .kira-upload-box {
+      border: 1px solid var(--border-color) !important;
+      border-radius: 8px !important;
+      background: var(--white) !important;
+      height: 80px !important;
+      min-height: 80px !important;
+      max-height: 80px !important;
+      display: flex !important;
+      flex-direction: column !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 8px 16px !important;
+      cursor: pointer !important;
+      transition: all 0.15s ease !important;
+      text-align: center !important;
+      box-sizing: border-box !important;
+    }
+
+      .kira-upload-box:hover,
+      .kira-upload-box.drag-over {
+        border-color: #3b82f6 !important;
+        background: #f8fafc !important;
+      }
+
+    .kira-upload-icon-circle {
+      width: 35px;
+      height: 35px;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #475569;
+      margin: 0 auto 4px auto !important;
+    }
+
+    .kira-upload-text {
+      font-size: 13px;
+      color: #64748b;
+      margin: 0;
+    }
+
+      .kira-upload-text strong {
+        color: #3b82f6;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+    .kira-uploaded-files-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+      width: 100%;
+    }
+
+    .kira-file-chip {
+      background: var(--border-color);
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      color: #334155;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+      .kira-file-chip .remove-file-btn {
+        color: var(--gray);
+        cursor: pointer;
+        font-weight: bold;
+        font-size: 13px;
+      }
+
+        .kira-file-chip .remove-file-btn:hover {
+          color: #ef4444;
+        }
+
+    /* Select2 Modal Single Choice Styling with identical 14px left spacing */
+    .kira-ticket-modal .select2-container {
+      width: 100% !important;
+      position: relative !important;
+      z-index: 1072 !important;
+      border: none !important;
+      background: transparent !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+    }
+
+      .kira-ticket-modal .select2-container .select2-choice,
+      .kira-ticket-modal .select2-container.select2-allowclear .select2-choice {
+        height: 40px !important;
+        line-height: 38px !important;
+        border: 1px solid var(--border-color) !important;
+        border-radius: 8px !important;
+        background-color: var(--white) !important;
+        background-image: none !important;
+        box-shadow: none !important;
+        padding: 0 14px !important;
+        font-size: 14px !important;
+        color: var(--gray) !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        cursor: pointer !important;
+        box-sizing: border-box !important;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+      }
+
+        .kira-ticket-modal .select2-container .select2-choice .select2-chosen,
+        .kira-ticket-modal .select2-container.select2-allowclear .select2-choice .select2-chosen,
+        .kira-ticket-modal .select2-container .select2-choice > .select2-chosen {
+          margin: 0 !important;
+          padding: 0 !important;
+          margin-right: 24px !important;
+          color: var(--gray) !important;
+          font-weight: 400 !important;
+          font-size: 14px !important;
+          line-height: 38px !important;
+          text-align: left !important;
+          display: block !important;
+        }
+
+      .kira-ticket-modal .select2-container.has-value .select2-choice .select2-chosen {
+        color: var(--black) !important;
+      }
+
+      .kira-ticket-modal .select2-container .select2-choice.select2-default .select2-chosen {
+        color: var(--gray) !important;
+      }
+
+      .kira-ticket-modal .select2-container .select2-choice abbr {
+        display: none !important;
+      }
+
+      .kira-ticket-modal .select2-container .select2-choice .select2-arrow {
+        background: transparent !important;
+        border-left: none !important;
+        width: 24px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+      }
+
+        .kira-ticket-modal .select2-container .select2-choice .select2-arrow b {
+          background: none !important;
+          border: none !important;
+          display: inline-block !important;
+          width: 7px !important;
+          height: 7px !important;
+          border-right: 2px solid var(--gray) !important;
+          border-bottom: 2px solid var(--gray) !important;
+          transform: rotate(45deg) translateY(-2px) !important;
+          transition: transform 0.2s ease !important;
+        }
+
+    .kira-ticket-modal .select2-dropdown-open .select2-choice .select2-arrow b {
+      transform: rotate(-135deg) translateY(-2px) !important;
+    }
+
+    .kira-ticket-modal .select2-container-active .select2-choice,
+    .kira-ticket-modal .select2-dropdown-open .select2-choice {
+      border-color: #3b82f6 !important;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+    }
+
+    /* Select2 Dropdown Menu Popup */
+    .select2-drop-mask {
+      z-index: 1070 !important;
+    }
+
+    .select2-drop {
+      z-index: 1075 !important;
+      border-radius: 12px !important;
+      border: 1px solid rgba(0, 0, 0, 0.08) !important;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+      padding: 6px !important;
+      background: var(--white) !important;
+      box-sizing: border-box !important;
+    }
+
+      .select2-drop.kira-tags-no-drop,
+      .kira-tags-no-drop {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        height: 0 !important;
+        min-height: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        pointer-events: none !important;
+      }
+
+    .select2-drop-active {
+      border-color: rgba(0, 0, 0, 0.1) !important;
+    }
+    /* Select2 Search Box & Icon */
+    .select2-search {
+      padding: 6px 6px 8px 6px !important;
+      position: relative !important;
+    }
+
+      .select2-search:before {
+        content: '' !important;
+        position: absolute !important;
+        left: 16px !important;
+        top: calc(50% - 1px) !important;
+        transform: translateY(-50%) !important;
+        width: 14px !important;
+        height: 14px !important;
+        background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM5NGEzYjgiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSIxMSIgY3k9IjExIiByPSI4Ij48L2NpcmNsZT48bGluZSB4MT0iMjEiIHkxPSIyMSIgeDI9IjE2LjY1IiB5Mj0iMTYuNjUiPjwvbGluZT48L3N2Zz4=") !important;
+        background-repeat: no-repeat !important;
+        background-size: 14px 14px !important;
+        pointer-events: none !important;
+        z-index: 10 !important;
+      }
+
+      .select2-search input,
+      .select2-search input:focus,
+      .select2-drop .select2-search input,
+      .select2-drop .select2-search input:focus,
+      input.select2-input {
+        height: 36px !important;
+        border: 1px solid var(--border-color) !important;
+        border-radius: 8px !important;
+        font-size: 13px !important;
+        color: var(--black) !important;
+        padding: 4px 10px 4px 32px !important;
+        background: var(--white) !important;
+        background-color: var(--white) !important;
+        background-image: none !important;
+        box-shadow: none !important;
+        outline: none !important;
+        box-sizing: border-box !important;
+      }
+
+        .select2-search input:focus,
+        .select2-drop .select2-search input:focus {
+          border-color: #3b82f6 !important;
+          box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15) !important;
+          background: var(--white) !important;
+          background-color: var(--white) !important;
+          background-image: none !important;
+        }
+
+    .select2-results {
+      max-height: 200px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+
+      .select2-results .select2-result {
+        cursor: pointer !important;
+        user-select: none !important;
+      }
+
+      .select2-results .select2-result-label {
+        padding: 8px 12px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        color: #334155 !important;
+        border-radius: 6px !important;
+        margin-bottom: 2px !important;
+        line-height: normal !important;
+        cursor: pointer !important;
+        user-select: none !important;
+      }
+
+      .select2-results .select2-highlighted {
+        background-color: #f1effe !important;
+        color: #7c3aed !important;
+      }
+
+    /* Select2 Multi / Tags Box - 72px Matching Upload Box Height */
+    .kira-ticket-modal .select2-container-multi {
+      width: 100% !important;
+      border: none !important;
+      background: transparent !important;
+      padding: 0 !important;
+      box-shadow: none !important;
+    }
+
+      .kira-ticket-modal .select2-container-multi .select2-choices {
+        min-height: 80px !important;
+        height: 80px !important;
+        max-height: 80px !important;
+        border: 1px solid var(--border-color) !important;
+        border-radius: 8px !important;
+        padding: 8px 12px !important;
+        background-color: var(--white) !important;
+        background-image: none !important;
+        box-shadow: none !important;
+        display: flex !important;
+        flex-wrap: wrap !important;
+        align-items: flex-start !important;
+        align-content: flex-start !important;
+        gap: 6px !important;
+        box-sizing: border-box !important;
+        overflow-y: auto !important;
+        cursor: text !important;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+      }
+
+      .kira-ticket-modal .select2-container-multi.select2-container-active .select2-choices {
+        border-color: #3b82f6 !important;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+      }
+
+      .kira-ticket-modal .select2-container-multi .select2-choices .select2-search-choice {
+        background-color: var(--border-color) !important;
+        border: 1px solid var(--border-color) !important;
+        border-radius: 6px !important;
+        color: #334155 !important;
+        padding: 3px 8px 3px 18px !important;
+        margin: 0 !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        box-shadow: none !important;
+        line-height: 18px !important;
+      }
+
+        .kira-ticket-modal .select2-container-multi .select2-choices .select2-search-choice .select2-search-choice-close {
+          top: 4px !important;
+          left: 4px !important;
+        }
+
+      .kira-ticket-modal .select2-container-multi .select2-choices .select2-search-field {
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+
+        .kira-ticket-modal .select2-container-multi .select2-choices .select2-search-field input {
+          height: 24px !important;
+          line-height: 24px !important;
+          font-size: 14px !important;
+          color: var(--black) !important;
+          padding: 0 4px !important;
+          border: none !important;
+          box-shadow: none !important;
+          outline: none !important;
+          background: transparent !important;
+          width: auto !important;
+        }
+
+          .kira-ticket-modal .select2-container-multi .select2-choices .select2-search-field input.select2-default,
+          .kira-ticket-modal .select2-container-multi .select2-choices .select2-search-field input::placeholder,
+          .kira-ticket-modal input#popupTagList::placeholder {
+            color: var(--gray) !important;
+          }
+
+    .kira-ticket-modal input#popupTagList {
+      height: 72px !important;
+      min-height: 72px !important;
+    }
+
+      .kira-ticket-modal input#popupTagList.select2-offscreen {
+        display: none !important;
+        position: absolute !important;
+        left: -9999px !important;
+      }
+
+    /* Datepicker popup z-index */
+    .datepicker.dropdown-menu {
+      z-index: 1085 !important;
+    }
+
+    @@media (max-width: 768px) {
+      .kira-grid-3 {
+        grid-template-columns: 1fr;
+      }
+
+      .kira-grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+
+  <!-- Modal HTML Structure -->
+  <div class="modal fade kira-ticket-modal" id="newTicketModal" tabindex="-1" role="dialog" aria-labelledby="newTicketModalTitle" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content">
+
+        <!-- Header -->
+        <div class="kira-modal-header">
+          <h4 class="kira-modal-title" id="newTicketModalTitle">Create a New Ticket</h4>
+          <div class="kira-modal-actions">
+            <button type="button" class="btn kira-btn-create" id="btnSubmitNewTicketModal">Create Ticket</button>
+            <button type="button" class="kira-btn-close" data-dismiss="modal" aria-label="Close" title="Close">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Body -->
+        <div class="kira-modal-body">
+          <form id="popupNewTicketForm" method="post" action="@Url.Action("New", "Ticket")" onsubmit="return false;">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="IsHtml" value="true" />
+            <input type="hidden" name="tempId" id="popupTempId" value="@tempModalId" />
+            <input type="hidden" name="ModuleID" id="popupModuleIDHidden" value="" />
+            <input type="hidden" name="Details" id="popupDetailsHidden" value="" />
+
+            <!-- Alert message container -->
+            <div id="popupTicketAlert" class="alert alert-danger" style="display:none; border-radius:8px; font-size:13px; margin-bottom:14px; padding: 10px 14px;"></div>
+
+            <!-- Ticket Title -->
+            <div class="kira-form-group">
+              <label class="kira-form-label" for="popupTitleInput">Ticket Title</label>
+              <input type="text" id="popupTitleInput" name="Title" class="kira-form-control" placeholder="Enter ticket title" autocomplete="off" required />
+            </div>
+
+            <!-- Ticket Details -->
+            <div class="kira-form-group">
+              <label class="kira-form-label">Ticket Details</label>
+              <div class="kira-editor-box">
+                <div class="kira-editor-content" id="popupDetailsEditorContent" contenteditable="true" data-placeholder="Enter ticket details" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></div>
+                <div class="kira-editor-toolbar">
+                  <!-- Font Size Custom Dropdown Pill -->
+                  <div class="toolbar-custom-dropdown" id="newTicketFontSizeDropdownWrap">
+                    <button type="button" class="toolbar-custom-trigger" onmousedown="event.preventDefault()" onclick="toggleNewTicketDropdown(event, 'newTicketFontSizeDropdownWrap')" title="Font size">
+                      <span id="newTicketCurrentFontSizeLabel">14</span>
+                      <svg class="toolbar-dropdown-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 2px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                    <div class="toolbar-custom-menu">
+                      <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectNewTicketFontSize(12)">12</div>
+                      <div class="toolbar-custom-item selected" onmousedown="event.preventDefault()" onclick="selectNewTicketFontSize(14)">14</div>
+                      <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectNewTicketFontSize(16)">16</div>
+                      <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectNewTicketFontSize(18)">18</div>
+                      <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectNewTicketFontSize(20)">20</div>
+                    </div>
+                  </div>
+
+                  <span class="m-toolbar-divider"></span>
+
+                  <!-- Formatting B, I, U, S, T -->
+                  <button type="button" class="m-toolbar-btn" data-nt-cmd="bold" onmousedown="event.preventDefault()" onclick="execNewTicketFormat('bold')" title="Bold" style="font-weight: 600; font-size: 14.5px;">B</button>
+                  <button type="button" class="m-toolbar-btn" data-nt-cmd="italic" onmousedown="event.preventDefault()" onclick="execNewTicketFormat('italic')" title="Italic" style="font-style: italic; font-weight: 700; font-size: 14.5px;">I</button>
+                  <button type="button" class="m-toolbar-btn" data-nt-cmd="underline" onmousedown="event.preventDefault()" onclick="execNewTicketFormat('underline')" title="Underline" style="font-weight: 600; text-decoration: underline; font-size: 14px;">U</button>
+                  <button type="button" class="m-toolbar-btn" data-nt-cmd="strikeThrough" onmousedown="event.preventDefault()" onclick="execNewTicketFormat('strikeThrough')" title="Strikethrough">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M17.5 7.5C17.5 5.5 15.5 4 12 4C8.5 4 6.5 5.5 6.5 7.5C6.5 9.5 8 10.5 10 11H14"></path>
+                      <path d="M6.5 16.5C6.5 18.5 8.5 20 12 20C15.5 20 17.5 18.5 17.5 16.5C17.5 14.5 16 13.5 14 13H10"></path>
+                      <line x1="4" y1="12" x2="20" y2="12"></line>
+                    </svg>
+                  </button>
+                  <button type="button" class="m-toolbar-btn" data-nt-cmd="heading" onmousedown="event.preventDefault()" onclick="execNewTicketHeading()" title="Heading format" style="font-weight: 700; font-size: 15px;">T</button>
+
+                  <!-- Native Color Picker Circle -->
+                  <div class="toolbar-color-wrap" title="Text Color">
+                    <span class="toolbar-color-dot" id="newTicketToolbarColorDot" style="background:#0F172A;"></span>
+                    <input type="color" id="newTicketNativeColorInput" value="#0F172A" class="toolbar-native-color-input" title="Text Color" />
+                  </div>
+
+                  <span class="m-toolbar-divider"></span>
+
+                  <!-- Alignment -->
+                  <button type="button" class="m-toolbar-btn" data-nt-align="left" onmousedown="event.preventDefault()" onclick="execNewTicketAlign('left')" title="Align Left">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round"><line x1="1.5" y1="3.5" x2="14.5" y2="3.5"></line><line x1="1.5" y1="8" x2="9" y2="8"></line><line x1="1.5" y1="12.5" x2="14.5" y2="12.5"></line></svg>
+                  </button>
+                  <button type="button" class="m-toolbar-btn" data-nt-align="center" onmousedown="event.preventDefault()" onclick="execNewTicketAlign('center')" title="Align Center">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round"><line x1="1.5" y1="3.5" x2="14.5" y2="3.5"></line><line x1="4.25" y1="8" x2="11.75" y2="8"></line><line x1="1.5" y1="12.5" x2="14.5" y2="12.5"></line></svg>
+                  </button>
+                  <button type="button" class="m-toolbar-btn" data-nt-align="right" onmousedown="event.preventDefault()" onclick="execNewTicketAlign('right')" title="Align Right">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round"><line x1="1.5" y1="3.5" x2="14.5" y2="3.5"></line><line x1="7" y1="8" x2="14.5" y2="8"></line><line x1="1.5" y1="12.5" x2="14.5" y2="12.5"></line></svg>
+                  </button>
+
+                  <span class="m-toolbar-divider"></span>
+
+                  <!-- Lists -->
+                  <button type="button" class="m-toolbar-btn" data-nt-list="numbered" onmousedown="event.preventDefault()" onclick="execNewTicketList('numbered')" title="Numbered List">
+                    <svg width="16" height="16" viewBox="0 0 20 20" fill="#334155"><text x="1" y="8" font-size="8.5" font-weight="700">1</text><text x="7" y="13.5" font-size="8.5" font-weight="700">2</text><text x="13" y="19" font-size="8.5" font-weight="700">3</text></svg>
+                  </button>
+                  <button type="button" class="m-toolbar-btn" data-nt-list="bullet" onmousedown="event.preventDefault()" onclick="execNewTicketList('bullet')" title="Bulleted List">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round"><circle cx="2" cy="3.5" r="0.75" fill="#334155" stroke="none"></circle><line x1="5.5" y1="3.5" x2="14.5" y2="3.5"></line><circle cx="2" cy="8" r="0.75" fill="#334155" stroke="none"></circle><line x1="5.5" y1="8" x2="14.5" y2="8"></line><circle cx="2" cy="12.5" r="0.75" fill="#334155" stroke="none"></circle><line x1="5.5" y1="12.5" x2="14.5" y2="12.5"></line></svg>
+                  </button>
+                  <span class="m-toolbar-divider"></span>
+
+                  <!-- Image & Link & Screen Capture -->
+                  <button type="button" class="m-toolbar-btn" onmousedown="event.preventDefault()" onclick="newTicketInsertImage()" title="Insert Image">
+                    <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="#334155" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="1.5" width="15" height="15" rx="3"></rect><circle cx="5.5" cy="5.5" r="1.1" fill="#334155" stroke="none"></circle><path d="M16.5 13L12 8.5L4 16.5"></path><path d="M12.5 16.5L9.5 13.5L8 15"></path></svg>
+                  </button>
+                  <button type="button" class="m-toolbar-btn" onmousedown="event.preventDefault()" onclick="newTicketInsertLink()" title="Insert Link">
+                    <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 10.5L10.5 7.5"></path><path d="M8.5 5.5L9.8 4.2C11.1 2.9 13.2 2.9 14.5 4.2C15.8 5.5 15.8 7.6 14.5 8.9L13.2 10.2"></path><path d="M9.5 12.5L8.2 13.8C6.9 15.1 4.8 15.1 3.5 13.8C2.2 12.5 2.2 10.4 3.5 9.1L4.8 7.8"></path></svg>
+                  </button>
+                  <button type="button" class="m-toolbar-btn" onmousedown="event.preventDefault()" onclick="window.openScreenCapture('popupDetailsEditorContent')" title="Capture Screen & Annotate (Arrows, Box, Text)">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                      <circle cx="12" cy="13" r="4"></circle>
+                    </svg>
+                  </button>
+                  <!-- TODO: Added By Vishnu 07-10-2026 -->
+                  <!-- Screen Video Recording -->
+                  @*<button type="button" class="m-toolbar-btn" onmousedown="event.preventDefault()" onclick="window.openScreenRecordModal('popupDetailsEditorContent')" title="Record Screen Video (with Audio)">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                        <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                      </svg>
+                    </button>*@
+                </div>
+              </div>
+            </div>
+
+            <!-- Row 1: Project | Ticket ID | Ticket Type -->
+            <div class="kira-grid-3">
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupProjectId">Project</label>
+                @Html.DropDownList("ProjectId", newTicket.GetProjectList(null), "Select project", new { id = "popupProjectId", required = "required" })
+              </div>
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupParentTicketId">Ticket ID</label>
+                <select id="popupParentTicketId" name="ParentTicketId">
+                  <option value="">Select ticket</option>
+                </select>
+              </div>
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupTicketType">Ticket Type</label>
+                @Html.DropDownList("TicketType", newTicket.GetTicketTypeList(), "Select ticket type", new { id = "popupTicketType", required = "required" })
+              </div>
+            </div>
+
+            <!-- Row 2: Category | Module | Priority -->
+            <div class="kira-grid-3">
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupCategory">Category</label>
+                @Html.DropDownList("Category", newTicket.GetCategoryList(), "Select category", new { id = "popupCategory", required = "required" })
+              </div>
+              <!-- TODO: Added By Vishnu 26-10-2026 -->
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupModuleCombo">Module</label>
+                <select id="popupModuleCombo" required="required">
+                  <option value="">Select module</option>
+                </select>
+                <div id="popupModuleValidationMsg" style="display:none; color: #ef4444; font-size: 12px; font-weight: 500; margin-top: 4px; line-height: 1.4;">Please select module first</div>
+              </div>
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupPriority">Priority</label>
+                @Html.DropDownList("Priority", newTicket.GetPriorityList(), "Select priority", new { id = "popupPriority" })
+              </div>
+            </div>
+
+            <!-- Row 3: Approx. Date | Received Date -->
+            <div class="kira-grid-2">
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupDueDate">Approx. Date</label>
+                <div class="kira-date-input-wrap">
+                  <input type="text" id="popupDueDate" name="DueDateAsString" class="kira-form-control" placeholder="Select date" autocomplete="off" />
+                  <span class="kira-date-icon" style="cursor:pointer;">
+                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M13.3332 1.66663V4.99996M6.6665 1.66663V4.99996" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M2.9165 7.57503H17.0832M17.5 7.08337V14.1667C17.5 16.6667 16.25 18.3334 13.3333 18.3334H6.66667C3.75 18.3334 2.5 16.6667 2.5 14.1667V7.08337C2.5 4.58337 3.75 2.91671 6.66667 2.91671H13.3333C16.25 2.91671 17.5 4.58337 17.5 7.08337Z" stroke="#94A3B8" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M13.0789 11.4167H13.0864M13.0789 13.9167H13.0864M9.99616 11.4167H10.0036M9.99616 13.9167H10.0036M6.91283 11.4167H6.92031M6.91283 13.9167H6.92031" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </span>
+                </div>
+              </div>
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupReceivedDate">Received Date</label>
+                <div class="kira-date-input-wrap">
+                  <input type="text" id="popupReceivedDate" name="ReceivedDateAsString" class="kira-form-control" placeholder="Select date" autocomplete="off" />
+                  <span class="kira-date-icon" style="cursor:pointer;">
+                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M13.3332 1.66663V4.99996M6.6665 1.66663V4.99996" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M2.9165 7.57503H17.0832M17.5 7.08337V14.1667C17.5 16.6667 16.25 18.3334 13.3333 18.3334H6.66667C3.75 18.3334 2.5 16.6667 2.5 14.1667V7.08337C2.5 4.58337 3.75 2.91671 6.66667 2.91671H13.3333C16.25 2.91671 17.5 4.58337 17.5 7.08337Z" stroke="#94A3B8" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M13.0789 11.4167H13.0864M13.0789 13.9167H13.0864M9.99616 11.4167H10.0036M9.99616 13.9167H10.0036M6.91283 11.4167H6.92031M6.91283 13.9167H6.92031" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Row 4: Required by | Assigned To -->
+            <div class="kira-grid-2">
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupRequiredBy">Required by</label>
+                <input type="text" id="popupRequiredBy" name="RequiredBy" class="kira-form-control" placeholder="Enter text" autocomplete="off" />
+              </div>
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupAssignedTo">Assigned To</label>
+                @Html.DropDownList("AssignedTo", newTicket.GetAssignedToList(includeEmptyText: true), "Select user", new { id = "popupAssignedTo" })
+              </div>
+            </div>
+
+            <!-- Row 4: Tags | Upload -->
+            <div class="kira-grid-2">
+              <div class="kira-form-group">
+                <label class="kira-form-label" for="popupTagList">Tags</label>
+                <input type="text" id="popupTagList" name="TagList" class="kira-form-control" placeholder="Enter tags" autocomplete="off" />
+              </div>
+              <div class="kira-form-group">
+                <label class="kira-form-label">Upload</label>
+                <div class="kira-upload-box" id="popupUploadBox">
+                  <div class="kira-upload-icon-circle">
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M13.3333 13.3333L9.99996 10L6.66663 13.3333M9.99996 10V17.5M16.6666 13.9524C17.6845 13.1117 18.3333 11.8399 18.3333 10.4167C18.3333 7.88536 16.2813 5.83333 13.75 5.83333C13.5679 5.83333 13.3975 5.73833 13.3051 5.58145C12.2183 3.73736 10.212 2.5 7.91663 2.5C4.46485 2.5 1.66663 5.29822 1.66663 8.75C1.66663 10.4718 2.36283 12.0309 3.48908 13.1613" stroke="#475569" stroke-width="1.66667" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                  <p class="kira-upload-text">
+                    <strong>Click to upload</strong> or drag and drop
+                  </p>
+                  <input type="file" id="popupFileInput" multiple style="display: none;" />
+                </div>
+                <div class="kira-uploaded-files-list" id="popupUploadedFilesList"></div>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="text/javascript">
+    (function () {
+        var uploadedFiles = [];
+        var pendingUploadsCount = 0;
+        var failedUploadFiles = [];
+        var isUploadingFiles = false;
+        var isSubmittingTicket = false;
+
+        // Fix bootstrap modal stealing focus from select2 search & option clicks
+        if ($.fn.modal && $.fn.modal.Constructor) {
+            $.fn.modal.Constructor.prototype.enforceFocus = function () {};
+        }
+
+        function generateUUID() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        function syncSelect2PlaceholderColors() {
+            $('.kira-ticket-modal select').each(function () {
+                var $sel = $(this);
+                var val = $sel.val();
+                var $container = $sel.siblings('.select2-container');
+                var $chosen = $container.find('.select2-choice .select2-chosen');
+                var text = ($chosen.text() || '').trim();
+
+                if (!val || val === '' || text.indexOf('Select ') === 0) {
+                    $chosen.css('color', 'var(--gray)');
+                    $container.removeClass('has-value');
+                } else {
+                    $chosen.css('color', 'var(--black)');
+                    $container.addClass('has-value');
+                }
+            });
+        }
+
+        $(document).on('change', '.kira-ticket-modal select', function () {
+            syncSelect2PlaceholderColors();
+        });
+
+        function initModalSelect2() {
+            if ($.fn.select2) {
+                $('#popupProjectId').select2({ placeholder: "Select project", width: '100%' });
+                $('#popupParentTicketId').select2({ placeholder: "Select ticket", width: '100%' });
+                $('#popupTicketType').select2({ placeholder: "Select ticket type", width: '100%' });
+                $('#popupCategory').select2({ placeholder: "Select category", width: '100%' });
+                $('#popupModuleCombo').select2({ placeholder: "Select module", width: '100%' });
+                $('#popupPriority').select2({ placeholder: "Select priority", width: '100%' });
+                $('#popupAssignedTo').select2({ placeholder: "Select user", width: '100%' });
+
+                try {
+                    $('#popupTagList').select2({
+                        tags: [],
+                        tokenSeparators: [',', ' '],
+                        width: '100%',
+                        placeholder: "Enter tags",
+                        dropdownCssClass: 'kira-tags-no-drop',
+                        formatNoMatches: function () { return ''; }
+                    });
+                    $('#popupTagList').on('select2-open', function () {
+                        $('.kira-tags-no-drop').hide();
+                        $('#select2-drop-mask').hide();
+                    });
+                } catch(e) {}
+
+                syncSelect2PlaceholderColors();
+            }
+        }
+
+        window.openNewTicketModal = function (e) {
+            if (e && e.preventDefault) e.preventDefault();
+
+            // Reset form
+            $("#popupNewTicketForm")[0].reset();
+            $("#popupDetailsEditorContent").html("");
+            $("#popupDetailsHidden").val("");
+            $("#popupModuleIDHidden").val("");
+            $("#popupTicketAlert").hide().empty();
+            $("#popupModuleValidationMsg").hide();
+            $("#popupModuleCombo").siblings('.select2-container').find('.select2-choice').css('border-color', '');
+            $("#popupUploadedFilesList").empty();
+            uploadedFiles = [];
+            pendingUploadsCount = 0;
+            failedUploadFiles = [];
+            isUploadingFiles = false;
+            isSubmittingTicket = false;
+            $("#btnSubmitNewTicketModal").prop("disabled", false).removeClass("disabled").html('Create Ticket');
+
+            // Set new temp ID
+            var newTempId = generateUUID();
+            $("#popupTempId").val(newTempId);
+
+            // Re-initialize dynamic selects
+            $("#popupParentTicketId").empty().append('<option value="">Select ticket</option>');
+            $("#popupModuleCombo").empty().append('<option value="">Select module</option>');
+
+            initModalSelect2();
+
+            // Auto-select project if active or if only 1 project exists
+            var $projOpts = $("#popupProjectId option[value!='']");
+            var defaultProjVal = $("#popupProjectId").val();
+            if (!defaultProjVal) {
+                var $selectedOpt = $("#popupProjectId option[selected][value!='']");
+                if ($selectedOpt.length > 0) {
+                    defaultProjVal = $selectedOpt.val();
+                } else if ($projOpts.length === 1) {
+                    defaultProjVal = $projOpts.val();
+                }
+            }
+
+            if (defaultProjVal) {
+                $("#popupProjectId").val(defaultProjVal);
+            }
+
+            // Reset select2 values
+            if ($.fn.select2) {
+                $('#popupProjectId').select2('val', defaultProjVal || '');
+                $('#popupParentTicketId').select2('val', '');
+                $('#popupTicketType').select2('val', '');
+                $('#popupCategory').select2('val', '');
+                $('#popupModuleCombo').select2('val', '');
+                $('#popupPriority').select2('val', '');
+                $('#popupAssignedTo').select2('val', '');
+                $('#popupTagList').select2('val', '');
+            }
+
+            syncSelect2PlaceholderColors();
+            if (typeof window.filterAssignedToByTicketType === 'function') {
+                window.filterAssignedToByTicketType();
+            }
+
+            // Trigger change event to populate modules, parent tickets, and assigned to dropdowns
+            if (defaultProjVal) {
+                $("#popupProjectId").trigger("change");
+            }
+
+            // Init custom datepicker & default Received Date to Today
+            if (window.initCustomDatePicker) {
+                window.initCustomDatePicker("#popupDueDate");
+                window.initCustomDatePicker("#popupReceivedDate");
+            }
+            var today = new Date();
+            var dd = String(today.getDate()).padStart(2, '0');
+            var mm = String(today.getMonth() + 1).padStart(2, '0');
+            var yyyy = today.getFullYear();
+            var todayStr = dd + '/' + mm + '/' + yyyy;
+            $("#popupReceivedDate").val(todayStr);
+
+            // Show modal
+            $("#newTicketModal").modal({
+                backdrop: 'static',
+                keyboard: true,
+                show: true
+            });
+
+            setTimeout(function () {
+                $("#popupTitleInput").focus();
+            }, 300);
+
+            return false;
+        };
+
+        // Date input click trigger
+        $(document).on("click", ".kira-date-input-wrap", function (e) {
+            var $input = $(this).find('input');
+            $input.focus();
+            if ($input.data('customDatePicker')) {
+                $input.data('customDatePicker').show();
+            } else if (window.initCustomDatePicker) {
+                window.initCustomDatePicker($input);
+                $input.data('customDatePicker').show();
+            }
+        });
+
+        // Module ID sync
+        $(document).on("change", "#popupModuleCombo", function () {
+            var val = $(this).val();
+            if (val) {
+                $("#popupModuleValidationMsg").hide();
+                $(this).siblings('.select2-container').find('.select2-choice').css('border-color', '');
+            }
+            if (val && typeof val === 'string' && val.indexOf('|') > -1) {
+                val = val.split('|')[0];
+            }
+            $("#popupModuleIDHidden").val(val || "");
+        });
+
+        // Project Change Event for dynamic child dropdowns
+        $(document).on("change", "#popupProjectId", function () {
+            var selectedProjectId = $(this).val();
+            var $moduleCombo = $("#popupModuleCombo");
+            var $ticketIdCombo = $("#popupParentTicketId");
+            var $assignedTo = $("#popupAssignedTo");
+
+            if (!selectedProjectId) {
+                $moduleCombo.empty().append('<option value="">Select module</option>');
+                $ticketIdCombo.empty().append('<option value="">Select ticket</option>');
+                if ($.fn.select2) {
+                    $moduleCombo.select2('val', '');
+                    $ticketIdCombo.select2('val', '');
+                }
+                return;
+            }
+
+            // Fetch Parent Tickets
+            $.ajax({
+                url: '@Url.Action("GetTicketList", "Ticket")',
+                type: 'GET',
+                dataType: 'json',
+                data: { selectedProjectId: selectedProjectId },
+                success: function (data) {
+                    $ticketIdCombo.empty().append('<option value="">Select ticket</option>');
+                    if (data && data.length) {
+                        $.each(data, function (i, item) {
+                            $ticketIdCombo.append($("<option></option>").val(item.id).text(item.id + " - " + item.text));
+                        });
+                    }
+                    if ($.fn.select2) {
+                        $ticketIdCombo.select2('val', '');
+                    }
+                }
+            });
+
+            // Fetch Modules
+            $.ajax({
+                url: '@Url.Action("GetModuleList", "Ticket")',
+                type: 'GET',
+                dataType: 'json',
+                data: { selectedProjectId: selectedProjectId },
+                success: function (data) {
+                    $moduleCombo.empty().append('<option value="">Select module</option>');
+                    if (data && data.length) {
+                        $.each(data, function (i, item) {
+                            $moduleCombo.append($("<option></option>").val(item.id).text(item.text));
+                        });
+                    }
+                    if ($.fn.select2) {
+                        $moduleCombo.select2('val', '');
+                    }
+                }
+            });
+
+            // Fetch Assigned To
+            $.ajax({
+                url: '@Url.Action("GetAssignedToForProject", "Ticket")',
+                type: 'GET',
+                dataType: 'json',
+                data: { projectId: selectedProjectId },
+                success: function (data) {
+                    $assignedTo.empty().append('<option value="">Select user</option>');
+                    var rawOpts = [{ val: "", text: "Select user", designation: "" }];
+                    if (data && data.length) {
+                        $.each(data, function (i, item) {
+                            if (item.value) {
+                                var $opt = $("<option></option>").val(item.value).text(item.text);
+                                if (item.designation) {
+                                    $opt.attr('data-designation', item.designation);
+                                }
+                                $assignedTo.append($opt);
+                                rawOpts.push({ val: item.value, text: item.text, designation: item.designation || "" });
+                            }
+                        });
+                    }
+                    $assignedTo.data('all-options', rawOpts);
+
+                    if ($.fn.select2) {
+                        $assignedTo.select2('val', '');
+                    }
+                    if (typeof window.filterAssignedToByTicketType === 'function') {
+                        window.filterAssignedToByTicketType();
+                    }
+                }
+            });
+        });
+
+        window.filterAssignedToByTicketType = function () {
+            var $assignedTo = $("#popupAssignedTo, #AssignedTo");
+            if (!$assignedTo.length) return;
+
+            $assignedTo.each(function () {
+                var $el = $(this);
+                var $typeSelect = $el.attr('id') === 'popupAssignedTo' ? $("#popupTicketType") : $("#TicketType");
+                if (!$typeSelect.length || !$typeSelect.val()) {
+                    $typeSelect = $("#popupTicketType").val() ? $("#popupTicketType") : $("#TicketType");
+                }
+                var rawVal = ($typeSelect.val() || "").toString();
+                var typeValNorm = rawVal.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+                var isApproved = ($el.data('approved') === true || $el.data('approved') === "true");
+
+                if (!$el.data('all-options') || $el.data('all-options').length === 0) {
+                    var opts = [];
+                    $el.find("option").each(function () {
+                        var txt = $(this).text();
+                        var desig = $(this).attr('data-designation') || "";
+                        if (!desig && txt.indexOf('-') !== -1) {
+                            var parts = txt.split('-');
+                            desig = parts[parts.length - 1].trim();
+                        }
+                        opts.push({
+                            val: $(this).val(),
+                            text: txt,
+                            designation: desig
+                        });
+                    });
+                    if (opts.length > 0) {
+                        $el.data('all-options', opts);
+                    }
+                }
+
+                var allOpts = $el.data('all-options');
+                if (!allOpts || allOpts.length === 0) return;
+
+                // Allowed designations for NewRequirement: head, hod, admin
+                var allowedDesignations = ["head", "hod", "admin"];
+                var isNewReq = (typeValNorm === "newrequirement");
+                var shouldRestrict = isNewReq && !isApproved;
+
+                var currentVal = $el.val();
+
+                $el.empty();
+                var hasCurrentVal = false;
+
+                $.each(allOpts, function (idx, opt) {
+                    var optVal = (opt.val || "").toString().trim();
+                    var optText = (opt.text || "").toString().trim();
+                    var optTextLower = optText.toLowerCase();
+
+                    if (!optVal) {
+                        $el.append($("<option></option>").val(opt.val).text(opt.text));
+                        return;
+                    }
+
+                    if (shouldRestrict) {
+                        var optDesignation = (opt.designation || "").toString().toLowerCase().trim();
+                        if (!optDesignation && optText.indexOf('-') !== -1) {
+                            var parts = optText.split('-');
+                            optDesignation = parts[parts.length - 1].toLowerCase().trim();
+                        }
+
+                        var isAllowed = allowedDesignations.some(function (d) {
+                            return optDesignation === d ||
+                                   optDesignation.indexOf(d) !== -1 ||
+                                   optTextLower.indexOf('- ' + d) !== -1 ||
+                                   optTextLower.indexOf('-' + d) !== -1 ||
+                                   optTextLower === d;
+                        });
+
+                        if (isAllowed) {
+                            var $opt = $("<option></option>").val(opt.val).text(opt.text);
+                            if (opt.designation) {
+                                $opt.attr('data-designation', opt.designation);
+                            }
+                            $el.append($opt);
+                            if (opt.val === currentVal) {
+                                hasCurrentVal = true;
+                            }
+                        }
+                    } else {
+                        var $opt = $("<option></option>").val(opt.val).text(opt.text);
+                        if (opt.designation) {
+                            $opt.attr('data-designation', opt.designation);
+                        }
+                        $el.append($opt);
+                        if (opt.val === currentVal) {
+                            hasCurrentVal = true;
+                        }
+                    }
+                });
+
+                if (hasCurrentVal) {
+                    $el.val(currentVal);
+                } else {
+                    $el.val("");
+                }
+
+                if ($.fn.select2) {
+                    var ph = $el.attr('data-placeholder') || "Select user";
+                    var dropCss = $el.hasClass('form-select-select2') ? 'edit-modal-select2-drop' : '';
+                    $el.select2({
+                        placeholder: ph,
+                        width: '100%',
+                        dropdownCssClass: dropCss,
+                        allowClear: true
+                    });
+                    $el.select2('val', $el.val() || '');
+                }
+            });
+        };
+
+        $(document).off("change.filterAssignedTo change.select2.filterAssignedTo")
+                   .on("change.filterAssignedTo change.select2.filterAssignedTo", "#popupTicketType, #TicketType", function () {
+            window.filterAssignedToByTicketType();
+        });
+
+        var newTicketSavedRange = null;
+
+        window.saveNewTicketSelection = function () {
+            var sel = window.getSelection();
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (sel && sel.rangeCount > 0 && ed) {
+                var range = sel.getRangeAt(0);
+                if (ed.contains(range.commonAncestorContainer) || ed === range.commonAncestorContainer) {
+                    newTicketSavedRange = range.cloneRange();
+                    updateNewTicketToolbarState();
+                    return;
+                }
+            }
+        };
+
+        window.restoreNewTicketSelection = function () {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            ed.focus();
+            if (newTicketSavedRange) {
+                var sel = window.getSelection();
+                if (sel) {
+                    sel.removeAllRanges();
+                    sel.addRange(newTicketSavedRange);
+                }
+            }
+        };
+
+        window.updateNewTicketToolbarState = function () {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+
+            var isBold = false, isItalic = false, isUnderline = false, isStrike = false, isOrdered = false, isUnordered = false;
+            try { isBold = document.queryCommandState('bold'); } catch (e) { }
+            try { isItalic = document.queryCommandState('italic'); } catch (e) { }
+            try { isUnderline = document.queryCommandState('underline'); } catch (e) { }
+            try { isStrike = document.queryCommandState('strikeThrough'); } catch (e) { }
+            try { isOrdered = document.queryCommandState('insertOrderedList'); } catch (e) { }
+            try { isUnordered = document.queryCommandState('insertUnorderedList'); } catch (e) { }
+
+            var formatBlock = '';
+            try { formatBlock = (document.queryCommandValue('formatBlock') || '').toLowerCase(); } catch (e) { }
+            var isHeading = formatBlock.indexOf('h') === 0 && formatBlock !== 'html';
+
+            var align = 'left';
+            var sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                var node = sel.anchorNode;
+                var el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+                if (el && ed.contains(el)) {
+                    if (!isHeading && $(el).closest('h1, h2, h3, h4, h5, h6', ed).length) {
+                        isHeading = true;
+                    }
+                    try {
+                        var computedAlign = window.getComputedStyle(el).textAlign;
+                        if (computedAlign === 'center' || computedAlign === 'right' || computedAlign === 'left') {
+                            align = computedAlign;
+                        }
+                    } catch (err) { }
+                }
+            }
+            try {
+                if (document.queryCommandState('justifyCenter')) align = 'center';
+                else if (document.queryCommandState('justifyRight')) align = 'right';
+                else if (document.queryCommandState('justifyLeft')) align = 'left';
+            } catch (e) { }
+
+            $('[data-nt-cmd="bold"]').toggleClass('active', !!isBold);
+            $('[data-nt-cmd="italic"]').toggleClass('active', !!isItalic);
+            $('[data-nt-cmd="underline"]').toggleClass('active', !!isUnderline);
+            $('[data-nt-cmd="strikeThrough"]').toggleClass('active', !!isStrike);
+            $('[data-nt-cmd="heading"]').toggleClass('active', !!isHeading);
+            $('[data-nt-list="numbered"]').toggleClass('active', !!isOrdered);
+            $('[data-nt-list="bullet"]').toggleClass('active', !!isUnordered);
+            $('[data-nt-align="left"]').toggleClass('active', align === 'left');
+            $('[data-nt-align="center"]').toggleClass('active', align === 'center');
+            $('[data-nt-align="right"]').toggleClass('active', align === 'right');
+        };
+
+        $(document).off('keyup.ntSelect mouseup.ntSelect input.ntSelect click.ntSelect focus.ntSelect select.ntSelect', '#popupDetailsEditorContent').on('keyup.ntSelect mouseup.ntSelect input.ntSelect click.ntSelect focus.ntSelect select.ntSelect', '#popupDetailsEditorContent', function () {
+            saveNewTicketSelection();
+        });
+
+        $(document).off('selectionchange.ntDetails').on('selectionchange.ntDetails', function () {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            var sel = window.getSelection();
+            if (ed && sel && sel.rangeCount > 0) {
+                var range = sel.getRangeAt(0);
+                if (ed.contains(range.commonAncestorContainer) || ed === range.commonAncestorContainer) {
+                    newTicketSavedRange = range.cloneRange();
+                    updateNewTicketToolbarState();
+                }
+            }
+        });
+
+        window.execNewTicketFormat = function (command, value) {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            restoreNewTicketSelection();
+            try { document.execCommand('styleWithCSS', false, true); } catch (e) { }
+            document.execCommand(command, false, value || null);
+            saveNewTicketSelection();
+            updateNewTicketToolbarState();
+        };
+
+        window.execNewTicketAlign = function (align) {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            ed.focus();
+            restoreNewTicketSelection();
+
+            var cmd = (align === 'center') ? 'justifyCenter' : (align === 'right') ? 'justifyRight' : 'justifyLeft';
+            try { document.execCommand('styleWithCSS', false, false); } catch (e) { }
+            document.execCommand(cmd, false, null);
+
+            var sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                var node = sel.anchorNode;
+                var block = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+                if (block && block !== ed && ed.contains(block)) {
+                    while (block && block.parentElement !== ed && block.parentElement !== null && !/^(DIV|P|LI|H[1-6]|BLOCKQUOTE)$/i.test(block.tagName)) {
+                        block = block.parentElement;
+                    }
+                    if (block && block !== ed) {
+                        block.style.textAlign = align;
+                    } else {
+                        ed.style.textAlign = align;
+                    }
+                } else {
+                    ed.style.textAlign = align;
+                }
+            } else {
+                ed.style.textAlign = align;
+            }
+            saveNewTicketSelection();
+            updateNewTicketToolbarState();
+        };
+
+        window.execNewTicketList = function (type) {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            ed.focus();
+            restoreNewTicketSelection();
+            var cmd = (type === 'numbered' || type === 'ol' || type === 'ordered') ? 'insertOrderedList' : 'insertUnorderedList';
+            try { document.execCommand('styleWithCSS', false, false); } catch (e) { }
+            document.execCommand(cmd, false, null);
+            saveNewTicketSelection();
+            updateNewTicketToolbarState();
+        };
+
+        window.execNewTicketHeading = function () {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            ed.focus();
+            restoreNewTicketSelection();
+            var format = '';
+            try { format = document.queryCommandValue('formatBlock') || ''; } catch(e) {}
+            if (format && (format.toLowerCase().includes('h3') || format.toLowerCase().includes('h1') || format.toLowerCase().includes('h2'))) {
+                document.execCommand('formatBlock', false, '<p>');
+            } else {
+                document.execCommand('formatBlock', false, '<h3>');
+            }
+            saveNewTicketSelection();
+            updateNewTicketToolbarState();
+        };
+
+        window.toggleNewTicketDropdown = function (e, id) {
+            if (e) {
+                if (e.preventDefault) e.preventDefault();
+                if (e.stopPropagation) e.stopPropagation();
+            }
+            var $el = $('#' + id);
+            var isOpen = $el.hasClass('open');
+            $('.toolbar-custom-dropdown').removeClass('open');
+            if (!isOpen) {
+                $el.addClass('open');
+            }
+        };
+
+        window.selectNewTicketFontSize = function (size) {
+            $('#newTicketCurrentFontSizeLabel').text(size);
+            $('#newTicketFontSizeDropdownWrap .toolbar-custom-item').removeClass('selected');
+            $('#newTicketFontSizeDropdownWrap .toolbar-custom-item').filter(function () { return $(this).text().trim() == size; }).addClass('selected');
+            $('#newTicketFontSizeDropdownWrap').removeClass('open');
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            ed.focus();
+            restoreNewTicketSelection();
+            var sel = window.getSelection();
+            if (sel && sel.rangeCount > 0 && !sel.isCollapsed && (ed.contains(sel.anchorNode) || ed === sel.anchorNode)) {
+                var range = sel.getRangeAt(0);
+                var span = document.createElement('span');
+                span.style.fontSize = size + 'px';
+                span.appendChild(range.extractContents());
+                range.insertNode(span);
+                sel.removeAllRanges();
+                var newRange = document.createRange();
+                newRange.selectNodeContents(span);
+                sel.addRange(newRange);
+                saveNewTicketSelection();
+            } else {
+                ed.style.fontSize = size + 'px';
+                saveNewTicketSelection();
+            }
+        };
+
+        $(document).off('mousedown.ntColor').on('mousedown.ntColor', '#newTicketNativeColorInput', function () {
+            saveNewTicketSelection();
+        });
+
+        $(document).off('input.ntColor change.ntColor').on('input.ntColor change.ntColor', '#newTicketNativeColorInput', function () {
+            var color = $(this).val();
+            $('#newTicketToolbarColorDot').css('background', color);
+            restoreNewTicketSelection();
+            try { document.execCommand('styleWithCSS', false, true); } catch (e) { }
+            document.execCommand('foreColor', false, color);
+            saveNewTicketSelection();
+        });
+
+        window.newTicketInsertImage = function () {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            saveNewTicketSelection();
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Insert Image',
+                    html: '<input id="swalNtImgAlt" class="swal2-input" placeholder="Image description" style="margin-bottom:10px;">' +
+                          '<input id="swalNtImgUrl" class="swal2-input" placeholder="https://example.com/image.png">',
+                    focusConfirm: false,
+                    showCancelButton: true,
+                    confirmButtonText: 'Insert Image',
+                    confirmButtonColor: 'var(--theme-color)',
+                    cancelButtonColor: '#64748B',
+                    preConfirm: function () {
+                        var alt = $('#swalNtImgAlt').val().trim() || 'Image';
+                        var url = $('#swalNtImgUrl').val().trim();
+                        if (!url) {
+                            Swal.showValidationMessage('Please enter an image URL');
+                            return false;
+                        }
+                        return { alt: alt, url: url };
+                    }
+                }).then(function (result) {
+                    if (result.isConfirmed && result.value) {
+                        restoreNewTicketSelection();
+                        document.execCommand('insertHTML', false, '<img src="' + result.value.url + '" alt="' + result.value.alt + '" style="max-width:100%; border-radius:6px; margin:4px 0;" />');
+                        saveNewTicketSelection();
+                    }
+                });
+            } else {
+                var url = prompt('Enter Image URL:');
+                if (url) {
+                    restoreNewTicketSelection();
+                    document.execCommand('insertImage', false, url);
+                    saveNewTicketSelection();
+                }
+            }
+        };
+
+        window.newTicketInsertLink = function () {
+            var ed = document.getElementById('popupDetailsEditorContent');
+            if (!ed) return;
+            var sel = window.getSelection();
+            var selectedText = (sel && ed.contains(sel.anchorNode)) ? sel.toString() : '';
+            saveNewTicketSelection();
+
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Insert Link',
+                    html: '<input id="swalNtLinkText" class="swal2-input" placeholder="Link title" value="' + (selectedText || '') + '" style="margin-bottom:10px;">' +
+                          '<input id="swalNtLinkUrl" class="swal2-input" placeholder="https://example.com">',
+                    focusConfirm: false,
+                    showCancelButton: true,
+                    confirmButtonText: 'Insert Link',
+                    confirmButtonColor: 'var(--theme-color)',
+                    cancelButtonColor: '#64748B',
+                    preConfirm: function () {
+                        var text = $('#swalNtLinkText').val().trim() || 'Link';
+                        var url = $('#swalNtLinkUrl').val().trim() || 'https://';
+                        return { text: text, url: url };
+                    }
+                }).then(function (result) {
+                    if (result.isConfirmed && result.value) {
+                        restoreNewTicketSelection();
+                        if (selectedText) {
+                            document.execCommand('createLink', false, result.value.url);
+                        } else {
+                            document.execCommand('insertHTML', false, '<a href="' + result.value.url + '" target="_blank" rel="noopener noreferrer">' + result.value.text + '</a>');
+                        }
+                        saveNewTicketSelection();
+                    }
+                });
+            } else {
+                var url = prompt('Enter Link URL:');
+                if (url) {
+                    restoreNewTicketSelection();
+                    document.execCommand('createLink', false, url);
+                    saveNewTicketSelection();
+                }
+            }
+        };
+
+        $(document).on("submit", "#popupNewTicketForm", function (e) {
+            e.preventDefault();
+            return false;
+        });
+
+        // File Upload Dropzone Interactions
+        $(document).on("click", "#popupFileInput", function (e) {
+            e.stopPropagation();
+        });
+
+        $(document).on("click", "#popupUploadBox", function (e) {
+            if (e.target.id === "popupFileInput") return;
+            if ($(e.target).closest(".remove-file-btn").length > 0) return;
+            var fileInput = document.getElementById("popupFileInput");
+            if (fileInput) {
+                fileInput.value = "";
+                fileInput.click();
+            }
+        });
+
+        $(document).on("dragover dragenter", "#popupUploadBox", function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            $(this).addClass("drag-over");
+        });
+
+        $(document).on("dragleave drop", "#popupUploadBox", function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            $(this).removeClass("drag-over");
+            if (e.type === "drop") {
+                var dt = e.originalEvent.dataTransfer;
+                if (dt && dt.files && dt.files.length) {
+                    uploadModalFiles(dt.files);
+                }
+            }
+        });
+
+        $(document).on("change", "#popupFileInput", function () {
+            if (this.files && this.files.length) {
+                uploadModalFiles(this.files);
+            }
+        });
+
+        function uploadModalFiles(files) {
+            if (!files || !files.length) return;
+            var tempId = $("#popupTempId").val();
+            var $alert = $("#popupTicketAlert");
+
+            for (var i = 0; i < files.length; i++) {
+                (function (file) {
+                    var name = file.name || '';
+                    var lastDotIndex = name.lastIndexOf('.');
+                    if (lastDotIndex <= 0 || lastDotIndex === name.length - 1) {
+                        $alert.text('File "' + name + '" cannot be uploaded without an extension.').show();
+                        return;
+                    }
+                    pendingUploadsCount++;
+                    isUploadingFiles = true;
+
+                    var formData = new FormData();
+                    formData.append("file", file);
+                    formData.append("tempId", tempId);
+
+                    $.ajax({
+                        url: '@Url.Action("Upload", "File")',
+                        type: 'POST',
+                        data: formData,
+                        processData: false,
+                        contentType: false,
+                        success: function (res) {
+                            if (res && res.success === false) {
+                                var msg = res.message || ("Failed to upload " + file.name);
+                                $alert.text(msg).show();
+                            } else {
+                                if (uploadedFiles.indexOf(file.name) === -1) {
+                                    uploadedFiles.push(file.name);
+                                }
+                                renderUploadedFileList();
+                            }
+                        },
+                        error: function (xhr) {
+                            var errMsg = "Failed to upload " + file.name;
+                            if (xhr.responseJSON && xhr.responseJSON.message) {
+                                errMsg += ": " + xhr.responseJSON.message;
+                            }
+                            $alert.text(errMsg).show();
+                        },
+                        complete: function () {
+                            pendingUploadsCount = Math.max(0, pendingUploadsCount - 1);
+                            if (pendingUploadsCount === 0) {
+                                isUploadingFiles = false;
+                            }
+                        }
+                    });
+                })(files[i]);
+            }
+        }
+
+        function renderUploadedFileList() {
+            var $list = $("#popupUploadedFilesList");
+            $list.empty();
+            $.each(uploadedFiles, function (i, fileName) {
+                var safeName = $('<div>').text(fileName).html();
+                var $chip = $('<div class="kira-file-chip">' +
+                    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>' +
+                    '<span>' + safeName + '</span>' +
+                    '<span class="remove-file-btn" data-file="' + safeName + '" title="Remove">&times;</span>' +
+                    '</div>');
+                $list.append($chip);
+            });
+        }
+
+        $(document).on("click", ".remove-file-btn", function (e) {
+            e.stopPropagation();
+            var fileName = $(this).data("file");
+            var tempId = $("#popupTempId").val();
+            var self = this;
+
+            $.ajax({
+                url: '@Url.Action("Delete", "File")',
+                type: 'POST',
+                data: { id: tempId, fileName: fileName },
+                success: function () {
+                    uploadedFiles = uploadedFiles.filter(function (f) { return f !== fileName; });
+                    $(self).closest(".kira-file-chip").remove();
+                }
+            });
+        });
+
+        // Submit Ticket via AJAX (with strict double-click & concurrency prevention)
+        $(document).off("click.submitNewTicket", "#btnSubmitNewTicketModal").on("click.submitNewTicket", "#btnSubmitNewTicketModal", function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (isSubmittingTicket) {
+                return false;
+            }
+
+            var $btn = $(this);
+            var $alert = $("#popupTicketAlert");
+            $alert.hide().empty();
+
+            if (isUploadingFiles || pendingUploadsCount > 0) {
+                $alert.text("File upload is in progress. Please wait for upload to complete before creating the ticket.").show();
+                return;
+            }
+
+            // Validate Title
+            var title = $("#popupTitleInput").val().trim();
+            if (!title) {
+                $alert.text("Please enter ticket title.").show();
+                $("#popupTitleInput").focus();
+                return;
+            }
+
+            // Sync Editor HTML
+            var detailsHtml = $("#popupDetailsEditorContent").html().trim();
+            if (!detailsHtml || detailsHtml === "<br>" || detailsHtml === "<p><br></p>") {
+                $alert.text("Please enter ticket details.").show();
+                $("#popupDetailsEditorContent").focus();
+                return;
+            }
+            $("#popupDetailsHidden").val(detailsHtml);
+
+            // Validate Project
+            var projectId = $("#popupProjectId").val();
+            if (!projectId) {
+                $alert.text("Please select a project.").show();
+                $("#popupProjectId").focus();
+                return;
+            }
+
+            // Validate Ticket Type
+            var ticketType = $("#popupTicketType").val();
+            if (!ticketType) {
+                $alert.text("Please select a ticket type.").show();
+                $("#popupTicketType").focus();
+                return;
+            }
+
+            // Validate Category
+            var category = $("#popupCategory").val();
+            if (!category) {
+                $alert.text("Please select a category.").show();
+                $("#popupCategory").focus();
+                return;
+            }
+
+            //TODO: Added By Vishnu 26-10-2026
+            // Validate Module
+            var modVal = $("#popupModuleCombo").val();
+            if (!modVal) {
+                $("#popupModuleValidationMsg").show();
+                $("#popupModuleCombo").siblings('.select2-container').find('.select2-choice').css('border-color', '#ef4444');
+                return;
+            }
+            $("#popupModuleValidationMsg").hide();
+            $("#popupModuleCombo").siblings('.select2-container').find('.select2-choice').css('border-color', '');
+            if (typeof modVal === 'string' && modVal.indexOf('|') > -1) {
+                modVal = modVal.split('|')[0];
+            }
+            $("#popupModuleIDHidden").val(modVal);
+
+            // Lock submission
+            isSubmittingTicket = true;
+
+            // Disable button immediately
+            $btn.prop("disabled", true).addClass("disabled").html('<i class="fa fa-spinner fa-spin"></i> Creating...');
+
+            // Submit AJAX
+            $.ajax({
+                url: '@Url.Action("New", "Ticket")',
+                type: 'POST',
+                data: $("#popupNewTicketForm").serialize(),
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+                success: function (res) {
+                    if (res && res.success) {
+                        $("#newTicketModal").modal("hide");
+                        if (res.ticketId) {
+                            window.location.href = '@Url.Action("Index", "Ticket", new { area = "" })/' + res.ticketId;
+                        } else if (typeof submitFilterFormAjax === 'function') {
+                            submitFilterFormAjax();
+                        } else if (window.ticketCenter && window.ticketCenter.filters) {
+                            $("#filterSubmitButton").trigger("click");
+                        } else {
+                            window.location.reload();
+                        }
+                    } else {
+                        isSubmittingTicket = false;
+                        $btn.prop("disabled", false).removeClass("disabled").html('Create Ticket');
+                        var msg = (res && res.message) ? res.message : "An error occurred while creating the ticket.";
+                        $alert.text(msg).show();
+                    }
+                },
+                error: function (xhr) {
+                    isSubmittingTicket = false;
+                    $btn.prop("disabled", false).removeClass("disabled").html('Create Ticket');
+                    var errMsg = "Failed to create ticket. Please check all fields.";
+                    if (xhr.responseText) {
+                        try {
+                            var json = JSON.parse(xhr.responseText);
+                            if (json && json.message) errMsg = json.message;
+                        } catch(e) {}
+                    }
+                    $alert.text(errMsg).show();
+                }
+            });
+        });
+
+    })();
+  </script>
+}

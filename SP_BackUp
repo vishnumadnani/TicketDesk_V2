@@ -1,0 +1,1457 @@
+USE [VgTD_LiveCopy]
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_EodAutoStopAndRecalculateIdle]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE PROCEDURE [dbo].[usp_EodAutoStopAndRecalculateIdle]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+    DECLARE @WorkStartTime DATETIME = DATEADD(HOUR, 9, CAST(@Today AS DATETIME)); -- 09:00 AM
+    DECLARE @WorkEndTime DATETIME = DATEADD(HOUR, 18, CAST(@Today AS DATETIME));   -- 06:00 PM
+    DECLARE @Now DATETIME = GETDATE();
+
+    IF @Now <= @WorkStartTime
+        RETURN;
+
+    DECLARE @LimitTimestamp DATETIME = CASE WHEN @Now > @WorkEndTime THEN @WorkEndTime ELSE @Now END;
+
+    -- 1. Auto-stop any running tasks that were left open
+    UPDATE TaskRuns
+    SET StopDateTime = @LimitTimestamp,
+        Status = 'Stopped',
+        StopRemark = 'Auto-stopped by EOD process'
+    WHERE Status = 'Running'
+      AND CAST(StartDateTime AS DATE) = @Today;
+
+    -- 2. Recalculate summary per user
+    MERGE UserIdleSummaries AS target
+    USING (
+        SELECT 
+            u.StartedBy AS UserId,
+            -- Sum total task minutes for THIS SPECIFIC USER (converting UTC to Local time if needed)
+            ISNULL((
+                SELECT SUM(
+                    DATEDIFF(SECOND,
+                        CASE WHEN tr.StartDateTime < @WorkStartTime THEN @WorkStartTime ELSE tr.StartDateTime END,
+                        CASE WHEN tr.StopDateTime > @LimitTimestamp OR tr.StopDateTime IS NULL THEN @LimitTimestamp ELSE tr.StopDateTime END
+                    )
+                ) / 60
+                FROM TaskRuns tr
+                WHERE tr.StartedBy = u.StartedBy 
+                  AND CAST(tr.StartDateTime AS DATE) = @Today
+            ), 0) AS TotalTaskMinutes,
+            
+            -- Fetch Total Idle Minutes from UserIdleLogs for THIS SPECIFIC USER today
+            ISNULL((
+                SELECT SUM(l.IdleMinutes)
+                FROM UserIdleLogs l
+                WHERE l.UserId = u.StartedBy
+                  AND CAST(l.LogDate AS DATE) = @Today
+            ), 0) AS TotalIdleMinutes
+
+        FROM (SELECT DISTINCT StartedBy FROM TaskRuns WHERE CAST(StartDateTime AS DATE) = @Today) u
+    ) AS source
+    ON (target.UserId = source.UserId AND CAST(target.SummaryDate AS DATE) = @Today)
+    WHEN MATCHED THEN
+        UPDATE SET TotalTaskMinutes = source.TotalTaskMinutes,
+                   TotalIdleMinutes = source.TotalIdleMinutes,
+                   LastUpdated = GETDATE()
+    WHEN NOT MATCHED THEN
+        INSERT (UserId, SummaryDate, TotalWorkingMinutes, TotalTaskMinutes, TotalIdleMinutes, LastUpdated)
+        VALUES (source.UserId, @Today, 540, source.TotalTaskMinutes, source.TotalIdleMinutes, GETDATE());
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_GetExportTickets]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE PROCEDURE [dbo].[usp_GetExportTickets]
+(
+    @PageNumber INT = 1,
+    @PageSize INT = 20,
+	@UserId varchar(50)= '',
+    @FilterColumns dbo.FilterColumnType READONLY,
+    @SortColumns dbo.SortColumnType READONLY,
+	@ListName Nvarchar(250) = '' 
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @SQL NVARCHAR(MAX);
+    DECLARE @Where NVARCHAR(MAX) = ' WHERE 1 = 1  ';
+    DECLARE @OrderBy NVARCHAR(MAX) = '';
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+	
+
+	IF EXISTS(select IdentityRoleFeature.Visible 
+				from 
+					[dbo].[IdentityUserRoles]  with(nolock) 
+				INNER JOIN [IdentityRoles] with(nolock)  ON  IdentityRoles.Id = IdentityUserRoles.RoleId
+				INNER JOIN IdentityUsers with(nolock)  ON IdentityUsers.Id = IdentityUserRoles.UserId
+				INNER JOIN IdentityRoleFeature with(nolock)  ON IdentityRoleFeature.RoleId = IdentityRoles.Id
+				INNER JOIN [IdentityFeature] with(nolock)  ON [IdentityFeature].Id = IdentityRoleFeature.IdentityFeatureId
+				where 
+					UserId = @UserId
+					AND  Lower(ISNULL([IdentityFeature].ControllerName,'')) = LOWER(ISNULL('TicketActivity',''))
+					AND Lower(ISNULL([IdentityFeature].ActionName,'')) = LOWER(ISNULL('GetApprovedTask',''))
+					AND Visible = 1)
+	BEGIN
+		SELECT  @Where += ' '
+	END
+	ELSE  BEGIN
+		SELECT  @Where += ' AND ApprovedTask = 1 '
+	END
+    ----------------------------------------------------
+    -- Build WHERE Clause
+    ----------------------------------------------------
+	DECLARE @Column nvarchar(300);
+
+	
+	IF(@ListName = N'historytickets')
+	BEGIN 
+	
+	SELECT  @Column = 
+		CASE
+			WHEN CHARINDEX('.', ColumnName) > 0 THEN
+				QUOTENAME(PARSENAME(ColumnName, 2)) + '.' +
+				QUOTENAME(PARSENAME(ColumnName, 1))
+			ELSE
+				QUOTENAME(ColumnName)
+		END
+		From @FilterColumns   WHERE  ColumnName NOT IN ('TicketStatus', 'RemaningDays', 'DevQaLive')  ;
+		
+     END 
+	 ELSE 
+	 BEGIN  
+	 
+	 SELECT  @Column = 
+		CASE
+			WHEN CHARINDEX('.', ColumnName) > 0 THEN
+				QUOTENAME(PARSENAME(ColumnName, 2)) + '.' +
+				QUOTENAME(PARSENAME(ColumnName, 1))
+			ELSE
+				QUOTENAME(ColumnName)
+		END
+		From @FilterColumns   WHERE  ColumnName NOT IN ('RemaningDays', 'DevQaLive');
+
+	 END 
+
+
+
+		IF(@ListName = N'historytickets')
+	BEGIN
+
+    SELECT
+        @Where +=
+        CASE
+            WHEN Operator = 'LIKE' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' LIKE ''%' + REPLACE(ColumnValue,'''','''''') + '%'''
+
+            WHEN Operator = 'IN' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' IN (' + ColumnValue + ')'
+
+			WHEN Operator = '=' AND ISNULL(ColumnValue, '') = '' THEN
+				' AND ISNULL(' + dbo.GetQuotedColumnName(ColumnName) + ', '''') = '''''
+            ELSE
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' ' + Operator +
+                ' ''' + REPLACE(ColumnValue,'''','''''') + ''''
+        END
+    FROM @FilterColumns   WHERE  ColumnName NOT IN ('TicketStatus', 'RemaningDays', 'DevQaLive')  ;
+	END 
+	ELSE IF(@ListName = N'reports')
+	BEGIN 
+	  -- Reports list: include all ticket statuses by default unless specific status filter column is passed
+	  SELECT
+        @Where +=
+        CASE
+            WHEN Operator = 'LIKE' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' LIKE ''%' + REPLACE(ColumnValue,'''','''''') + '%'''
+
+            WHEN Operator = 'IN' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' IN (' + ColumnValue + ')'
+
+			WHEN Operator = '=' AND ISNULL(ColumnValue, '') = '' THEN
+				' AND ISNULL(' + dbo.GetQuotedColumnName(ColumnName) + ', '''') = '''''
+            ELSE
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' ' + Operator +
+                ' ''' + REPLACE(ColumnValue,'''','''''') + ''''
+        END
+         FROM @FilterColumns   WHERE  ColumnName NOT IN ('RemaningDays', 'DevQaLive')
+	END 
+	ELSE 
+	BEGIN 
+	  SELECT
+        @Where +=
+        CASE
+            WHEN Operator = 'LIKE' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' LIKE ''%' + REPLACE(ColumnValue,'''','''''') + '%'''
+
+            WHEN Operator = 'IN' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' IN (' + ColumnValue + ')'
+
+			WHEN Operator = '=' AND ISNULL(ColumnValue, '') = '' THEN
+				' AND ISNULL(' + dbo.GetQuotedColumnName(ColumnName) + ', '''') = '''''
+            ELSE
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' ' + Operator +
+                ' ''' + REPLACE(ColumnValue,'''','''''') + ''''
+        END
+         FROM @FilterColumns   WHERE  ColumnName NOT IN ('RemaningDays', 'DevQaLive')
+
+	END 
+
+	/*
+	SET @Where += ' AND (
+        Tickets.Priority IS NULL
+        OR Tickets.Priority = '''' or Tickets.Priority IS not  NULL
+        OR EXISTS (
+            SELECT 1
+            FROM #tempPriority TP
+            WHERE TP.TPriority COLLATE DATABASE_DEFAULT =
+                  Tickets.Priority COLLATE DATABASE_DEFAULT
+        )
+      )'
+	  */
+
+    ----------------------------------------------------
+    -- Build ORDER BY Clause
+    ----------------------------------------------------
+    SELECT
+        @OrderBy +=
+            CASE WHEN LEN(@OrderBy)=0
+                 THEN ''
+                 ELSE ', '
+            END +
+            QUOTENAME(ColumnName) + ' ' +
+            CASE
+             ---   WHEN UPPER(SortDirection)='ASC' THEN 'ASC'
+			 WHEN UPPER(SortDirection) = 'ASCENDING' THEN 'ASC'
+                ELSE 'DESC'
+            END
+    FROM @SortColumns;
+
+    IF @OrderBy = ''
+        SET @OrderBy = '[CreatedDate] DESC';
+
+   ----------------------------------------------------
+    --  Userwise Project Mapping
+    ----------------------------------------------------
+     Drop table if exists #tempProjectIds, #tempCategoryName ,#tempTicketType ,#tempPriority,#TempFinalList ,#tempTicketEvents
+	CREATE TABLE #tempProjectIds ( Id INT);
+	Create Table #tempCategoryName ( CategoryName nvarchar(50));
+	Create Table #tempTicketType ( TicketType nvarchar(50));
+	Create Table #tempPriority ( TPriority nvarchar(50));
+
+	--select  RoleCategoryProjectMapping.ProjectId 
+	--from [dbo].[RoleCategoryProjectMapping] 
+	--INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	--where UserId = @UserId
+	
+	insert into  #tempProjectIds(Id)
+	select distinct cast(trim(value) as int )
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT(RoleCategoryProjectMapping.ProjectId ,',')
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+	----------------------------------------------------
+    --  Userwise Category Mapping
+    ----------------------------------------------------
+	insert into #tempCategoryName ( CategoryName)
+	select Distinct (cast(trim(value) as nvarchar(50)))
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT( RoleCategoryProjectMapping.CategoryName, ',') 
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+
+	----------------------------------------------------
+    ----  Userwise Ticket Type Mapping
+    ----------------------------------------------------
+	insert into #tempTicketType ( TicketType)
+	select Distinct (cast(trim(value) as nvarchar(50)))
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT( RoleCategoryProjectMapping.TicketType, ',') 
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+	----------------------------------------------------
+    ----  Userwise Priority Type Mapping
+    ----------------------------------------------------
+	insert into #tempPriority ( TPriority)
+	select Distinct (cast(trim(value) as nvarchar(50)))  
+	from dbo.RoleCategoryProjectMapping
+	CROSS APPLY STRING_SPLIT(RoleCategoryProjectMapping.[Priority], ',')
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+
+
+    ----------------------------------------------------
+    -- Final SQL
+    ----------------------------------------------------
+	
+	---LEFT JOIN #tempPriority TP ON TP.TPriority COLLATE DATABASE_DEFAULT  = Tickets.Priority COLLATE DATABASE_DEFAULT
+    SET @SQL = '
+    SELECT TicketId, Tickets.TicketType,Category,Title,Details,IsHtml,TagList,CreatedBy,CreatedDate,Owner,AssignedTo,TicketStatus,CurrentStatusDate,CurrentStatusSetBy,
+			LastUpdateBy,LastUpdateDate,Priority,AffectsCustomer,Tickets.ProjectId,DueDate,EstimatedDuration,ActualDuration,TargetDate,ResolutionDate,
+			ReceivedDate, ParentTicketId,[Projects].ProjectName,ApprovedTask,ApprovedDateTime,( DATEDIFF(DAY , GETDATE(),DueDate)) AS RemaningDays ,[Projects].ProjectColor 
+			,COUNT(*) OVER() AS TotalRecords ,  CAST(''''  AS Nvarchar(250)) as DevQaLive   ,Tickets.IsLive AS IsLive  INTO  #TempFinalList
+    FROM dbo.Tickets
+	LEFT JOIN [Projects] ON [Projects].ProjectId = Tickets.ProjectId
+	INNER JOIN #tempProjectIds T ON T.Id = Tickets.ProjectId
+	INNER JOIN #tempCategoryName C ON C.CategoryName COLLATE DATABASE_DEFAULT = Tickets.Category COLLATE DATABASE_DEFAULT
+	INNER JOIN #tempTicketType TT ON TT.TicketType COLLATE DATABASE_DEFAULT = Tickets.TicketType  COLLATE DATABASE_DEFAULT
+    ' + @Where + '
+    ORDER BY ' + @OrderBy + '
+    OFFSET ' + CAST(@Offset AS NVARCHAR(20)) + ' ROWS
+    FETCH NEXT ' + CAST(@PageSize AS NVARCHAR(20)) + ' ROWS ONLY;' + CHAR(13) + CHAR(10);
+
+	  
+	  SET @SQL =  @SQL + '	  
+				SELECT  TicketId,STRING_AGG(isnull(Status,'' ''), '' | '') WITHIN GROUP (ORDER BY 
+				CASE WHEN STATUS = ''PASS'' THEN 1 
+				 WHEN STATUS = ''ForceClose'' THEN 2 
+				ELSE 3 END
+				)  as StatusHistory  into #tempTicketEvents
+				from (
+				select   EventBy,Ti.Status, Ti.TicketId,EventId, It.DesignationName,ROW_NUMBER() OVER (PARTITION BY TicketId, EventBy ORDER BY EventId DESC) AS EventRowNum
+				FROM [dbo].[TicketEvents]  Ti with(nolock)
+				inner join [dbo].[IdentityUsers] It with(nolock) on  Ti.EventBy = It.Id 
+				where TicketId IN  ( select  TicketId from #TempFinalList) and DesignationName in (''Developer'',''QA'') 
+				) as tbl
+				where tbl.EventRowNum = 1 
+				GROUP BY TicketId ' + CHAR(13) + CHAR(10);
+
+  SET @SQL =  @SQL + '	  update TA SET  DevQaLive =  StatusHistory
+  FROM  #TempFinalList TA
+  INNER JOIN  #tempTicketEvents Tab  on TA.TicketId = Tab.TicketId ' + CHAR(13) + CHAR(10);
+
+    SET @SQL =  @SQL + '  	select  * from #TempFinalList ' + CHAR(13) + CHAR(10);
+ 
+
+	print @SQL
+    
+	EXEC sp_executesql @SQL;
+	
+	Drop table if exists #tempProjectIds, #tempCategoryName, #tempTicketType, #tempPriority
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_GetRoleCategoryProject]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+---- =============================================
+---- Author:      Vishnu
+---- Create date: 13-07-2026
+---- Description; GetRole Category, Project
+---- =============================================
+
+CREATE PROCEDURE [dbo].[usp_GetRoleCategoryProject]
+    @RoleId NVARCHAR(128)
+AS
+BEGIN
+    SELECT CategoryName, ProjectId
+    FROM RoleCategoryProjectMapping
+    WHERE RoleId = @RoleId
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_GetRoleWiseDropdown]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- ================================================
+-- Author:		Vishnu
+-- Create date: 10-07-2026
+-- Description:	store category and project rolewise
+-- ================================================
+
+CREATE PROCEDURE [dbo].[usp_GetRoleWiseDropdown]
+(
+    @RoleId NVARCHAR(128),
+    @Type NVARCHAR(20)   -- 'Category' or 'Project'
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF (@Type = 'Category')
+    BEGIN
+        SELECT DISTINCT
+            CategoryName AS Id,
+            CategoryName AS Name
+        FROM dbo.RoleCategoryProjectMapping
+        WHERE RoleId = @RoleId
+          AND CategoryName IS NOT NULL
+        ORDER BY CategoryName;
+    END
+    ELSE IF (@Type = 'Project')
+    BEGIN
+        SELECT DISTINCT
+            p.ProjectId AS Id,
+            p.ProjectName AS Name
+        FROM dbo.RoleCategoryProjectMapping r
+        INNER JOIN dbo.Projects p
+            ON r.ProjectId = p.ProjectId
+        WHERE r.RoleId = @RoleId
+        ORDER BY p.ProjectName;
+    END
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_GetTickets]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE    PROCEDURE [dbo].[usp_GetTickets]
+(
+    @PageNumber INT = 1,
+    @PageSize INT = 20,
+	@UserId varchar(50)= '',
+    @FilterColumns dbo.FilterColumnType READONLY,
+    @SortColumns dbo.SortColumnType READONLY
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @SQL NVARCHAR(MAX);
+    DECLARE @Where NVARCHAR(MAX) = ' WHERE 1 = 1  ';
+    DECLARE @OrderBy NVARCHAR(MAX) = '';
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+	
+
+	IF EXISTS(select IdentityRoleFeature.Visible 
+				from 
+					[dbo].[IdentityUserRoles]  with(nolock) 
+				INNER JOIN [IdentityRoles] with(nolock)  ON  IdentityRoles.Id = IdentityUserRoles.RoleId
+				INNER JOIN IdentityUsers with(nolock)  ON IdentityUsers.Id = IdentityUserRoles.UserId
+				INNER JOIN IdentityRoleFeature with(nolock)  ON IdentityRoleFeature.RoleId = IdentityRoles.Id
+				INNER JOIN [IdentityFeature] with(nolock)  ON [IdentityFeature].Id = IdentityRoleFeature.IdentityFeatureId
+				where 
+					UserId = @UserId
+					AND  Lower(ISNULL([IdentityFeature].ControllerName,'')) = LOWER(ISNULL('TicketActivity',''))
+					AND Lower(ISNULL([IdentityFeature].ActionName,'')) = LOWER(ISNULL('GetApprovedTask',''))
+					AND Visible = 1)
+	BEGIN
+		SELECT  @Where += ' '
+	END
+	ELSE  BEGIN
+		SELECT  @Where += ' AND ApprovedTask = 1 '
+	END
+    ----------------------------------------------------
+    -- Build WHERE Clause
+    ----------------------------------------------------
+	DECLARE @Column nvarchar(300);
+	SELECT  @Column = 
+		CASE
+			WHEN CHARINDEX('.', ColumnName) > 0 THEN
+				QUOTENAME(PARSENAME(ColumnName, 2)) + '.' +
+				QUOTENAME(PARSENAME(ColumnName, 1))
+			ELSE
+				QUOTENAME(ColumnName)
+		END
+		From @FilterColumns;
+
+
+    SELECT
+        @Where +=
+        CASE
+            WHEN Operator = 'LIKE' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' LIKE ''%' + REPLACE(ColumnValue,'''','''''') + '%'''
+
+            WHEN Operator = 'IN' THEN
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' IN (' + ColumnValue + ')'
+
+			WHEN Operator = '=' AND ISNULL(ColumnValue, '') = '' THEN
+				' AND ISNULL(' + dbo.GetQuotedColumnName(ColumnName) + ', '''') = '''''
+            ELSE
+                ' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+                ' ' + Operator +
+                ' ''' + REPLACE(ColumnValue,'''','''''') + ''''
+        END
+    FROM @FilterColumns;
+
+
+	SET @Where += ' AND (
+        Tickets.Priority IS NULL
+        OR Tickets.Priority = ''''
+        OR EXISTS (
+            SELECT 1
+            FROM #tempPriority TP
+            WHERE TP.TPriority COLLATE DATABASE_DEFAULT =
+                  Tickets.Priority COLLATE DATABASE_DEFAULT
+        )
+      )'
+
+
+    ----------------------------------------------------
+    -- Build ORDER BY Clause
+    ----------------------------------------------------
+    SELECT
+        @OrderBy +=
+            CASE WHEN LEN(@OrderBy)=0
+                 THEN ''
+                 ELSE ', '
+            END +
+            QUOTENAME(ColumnName) + ' ' +
+            CASE
+             ---   WHEN UPPER(SortDirection)='ASC' THEN 'ASC'
+			 WHEN UPPER(SortDirection) = 'ASCENDING' THEN 'ASC'
+                ELSE 'DESC'
+            END
+    FROM @SortColumns;
+
+    IF @OrderBy = ''
+        SET @OrderBy = '[CreatedDate] DESC';
+
+   ----------------------------------------------------
+    --  Userwise Project Mapping
+    ----------------------------------------------------
+	Drop table if exists #tempProjectIds, #tempCategoryName
+	CREATE TABLE #tempProjectIds ( Id INT);
+	Create Table #tempCategoryName ( CategoryName nvarchar(50));
+	Create Table #tempTicketType ( TicketType nvarchar(50));
+	Create Table #tempPriority ( TPriority nvarchar(50));
+
+	--select  RoleCategoryProjectMapping.ProjectId 
+	--from [dbo].[RoleCategoryProjectMapping] 
+	--INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	--where UserId = @UserId
+	
+	insert into  #tempProjectIds(Id)
+	select distinct cast(trim(value) as int )
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT(RoleCategoryProjectMapping.ProjectId ,',')
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+	----------------------------------------------------
+    --  Userwise Category Mapping
+    ----------------------------------------------------
+	insert into #tempCategoryName ( CategoryName)
+	select Distinct (cast(trim(value) as nvarchar(50)))
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT( RoleCategoryProjectMapping.CategoryName, ',') 
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+
+	----------------------------------------------------
+    ----  Userwise Ticket Type Mapping
+    ----------------------------------------------------
+	insert into #tempTicketType ( TicketType)
+	select Distinct (cast(trim(value) as nvarchar(50)))
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT( RoleCategoryProjectMapping.TicketType, ',') 
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+	----------------------------------------------------
+    ----  Userwise Priority Type Mapping
+    ----------------------------------------------------
+	insert into #tempPriority ( TPriority)
+	select Distinct (cast(trim(value) as nvarchar(50)))  
+	from dbo.RoleCategoryProjectMapping
+	CROSS APPLY STRING_SPLIT(RoleCategoryProjectMapping.[Priority], ',')
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+
+
+    ----------------------------------------------------
+    -- Final SQL
+    ----------------------------------------------------
+	
+	---LEFT JOIN #tempPriority TP ON TP.TPriority COLLATE DATABASE_DEFAULT  = Tickets.Priority COLLATE DATABASE_DEFAULT
+    SET @SQL = '
+    SELECT TicketId, Tickets.TicketType,Category,Title,Details,IsHtml,TagList,CreatedBy,CreatedDate,Owner,AssignedTo,TicketStatus,CurrentStatusDate,CurrentStatusSetBy,
+			LastUpdateBy,LastUpdateDate,Priority,AffectsCustomer,Tickets.ProjectId,DueDate,EstimatedDuration,ActualDuration,TargetDate,ResolutionDate,
+			ParentTicketId,[Projects].ProjectName,ApprovedTask,ApprovedDateTime,( DATEDIFF(DAY , GETDATE(),DueDate)) AS DaysRemaining ,[Projects].ProjectColor 
+			,COUNT(*) OVER() AS TotalRecords
+    FROM dbo.Tickets
+	LEFT JOIN [Projects] ON [Projects].ProjectId = Tickets.ProjectId
+	INNER JOIN #tempProjectIds T ON T.Id = Tickets.ProjectId
+	INNER JOIN #tempCategoryName C ON C.CategoryName COLLATE DATABASE_DEFAULT = Tickets.Category COLLATE DATABASE_DEFAULT
+	INNER JOIN #tempTicketType TT ON TT.TicketType COLLATE DATABASE_DEFAULT = Tickets.TicketType  COLLATE DATABASE_DEFAULT
+    ' + @Where + '
+    ORDER BY ' + @OrderBy + '
+    OFFSET ' + CAST(@Offset AS NVARCHAR(20)) + ' ROWS
+    FETCH NEXT ' + CAST(@PageSize AS NVARCHAR(20)) + ' ROWS ONLY;';
+
+	print @SQL
+    
+	EXEC sp_executesql @SQL;
+	
+	Drop table if exists #tempProjectIds, #tempCategoryName, #tempTicketType, #tempPriority
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_GetTickets_V1]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE PROCEDURE [dbo].[usp_GetTickets_V1]
+(
+    @PageNumber INT = 1,
+    @PageSize INT = 20,
+	@UserId varchar(50)= '',
+    @FilterColumns dbo.FilterColumnType READONLY,
+    @SortColumns dbo.SortColumnType READONLY,
+	@ListName Nvarchar(250) = '' 
+)
+AS
+BEGIN
+	/* NOTE **
+
+	Ticket Status  Active = 0, MoreInfo = 1, Resolved =  2  Closed = 3
+
+
+	*/
+
+
+    SET NOCOUNT ON;
+	
+    DECLARE @SQL NVARCHAR(MAX);
+    DECLARE @Where NVARCHAR(MAX) = ' WHERE 1 = 1  ';
+    DECLARE @OrderBy NVARCHAR(MAX) = '';
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+    IF ISNULL(@UserId, '') <> ''
+    BEGIN
+        SET @Where += ' AND (T.Id IS NOT NULL OR Tickets.CreatedBy = ''' + REPLACE(@UserId, '''', '''''') + ''' OR Tickets.Owner = ''' + REPLACE(@UserId, '''', '''''') + ''' OR Tickets.AssignedTo = ''' + REPLACE(@UserId, '''', '''''' ) + ''') ';
+    END
+
+	
+
+	IF EXISTS(select IdentityRoleFeature.Visible 
+				from 
+					[dbo].[IdentityUserRoles]  with(nolock) 
+				INNER JOIN [IdentityRoles] with(nolock)  ON  IdentityRoles.Id = IdentityUserRoles.RoleId
+				INNER JOIN IdentityUsers with(nolock)  ON IdentityUsers.Id = IdentityUserRoles.UserId
+				INNER JOIN IdentityRoleFeature with(nolock)  ON IdentityRoleFeature.RoleId = IdentityRoles.Id
+				INNER JOIN [IdentityFeature] with(nolock)  ON [IdentityFeature].Id = IdentityRoleFeature.IdentityFeatureId
+				where 
+					UserId = @UserId
+					AND  Lower(ISNULL([IdentityFeature].ControllerName,'')) = LOWER(ISNULL('TicketActivity',''))
+					AND Lower(ISNULL([IdentityFeature].ActionName,'')) = LOWER(ISNULL('GetApprovedTask',''))
+					AND Visible = 1)
+	BEGIN
+		SELECT  @Where += ' '
+	END
+	ELSE  BEGIN
+		SELECT  @Where += ' AND ApprovedTask = 1 '
+	END
+    ----------------------------------------------------
+    -- Build WHERE Clause
+    ----------------------------------------------------
+	DECLARE @Column nvarchar(300);
+
+
+	
+		-- Exclude status column from standard loop; handled explicitly per tab rule below
+	SELECT
+	@Where +=
+	CASE
+		WHEN CHARINDEX(',', ColumnValue) > 0 THEN
+			' AND (' + dbo.GetQuotedColumnName(ColumnName) +
+			' IN (SELECT LTRIM(RTRIM(value)) COLLATE DATABASE_DEFAULT FROM STRING_SPLIT(''' + REPLACE(ColumnValue,'''','''''') + ''', '',''))' +
+			CASE WHEN CHARINDEX('unassigned', LOWER(ColumnValue)) > 0 THEN ' OR ' + dbo.GetQuotedColumnName(ColumnName) + ' IS NULL' ELSE '' END + ')'
+
+		WHEN Operator = 'LIKE' THEN
+			' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+			' LIKE ''%' + REPLACE(ColumnValue,'''','''''') + '%'''
+
+		WHEN Operator = 'IN' THEN
+			' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+			' IN (' + ColumnValue + ')'
+
+		WHEN Operator = '=' AND ISNULL(ColumnValue, '') = '' THEN
+			' AND ISNULL(' + dbo.GetQuotedColumnName(ColumnName) + ', '''') = '''''
+
+		WHEN LOWER(ColumnValue) = 'unassigned' THEN
+			' AND ' + dbo.GetQuotedColumnName(ColumnName) + ' IS NULL'
+
+		ELSE
+			' AND ' + dbo.GetQuotedColumnName(ColumnName) +
+			' ' + Operator +
+			' ''' + REPLACE(ColumnValue,'''','''''') + ''''
+	END
+	FROM @FilterColumns 
+	WHERE ColumnName NOT IN ('TicketStatus', 'Tickets.TicketStatus', 'RemaningDays', 'DevQaLive');
+
+		----------------------------------------------------
+	-- Tab-Wise & Filter Status Enforcement
+	----------------------------------------------------
+	IF (LOWER(@ListName) = N'historytickets')
+	BEGIN
+		-- Closed Tickets Tab: Always strictly show ONLY Closed (3)
+		SET @Where += ' AND Tickets.TicketStatus = 3 ';
+	END
+	ELSE IF (LOWER(@ListName) = N'holdtickets')
+	BEGIN
+		-- Hold Tickets Tab: Always strictly show ONLY Hold (4)
+		SET @Where += ' AND Tickets.TicketStatus = 4 ';
+	END
+	ELSE IF (LOWER(@ListName) IN (N'reports', N'reportstickets'))
+	BEGIN
+		-- Reports: Show all ticket statuses (0=Active, 1=MoreInfo, 2=Resolved, 3=Closed, 4=Hold) by default
+		SET @Where += ' AND Tickets.TicketStatus IN (0, 1, 2, 3, 4) ';
+	END
+
+	ELSE IF (LOWER(@ListName) IN (N'opentickets', N'unassigned', N'mytickets', N'assignedToMe'))
+	BEGIN
+		DECLARE @StatusFilterVal NVARCHAR(MAX) = '';
+		SELECT TOP 1 @StatusFilterVal = ISNULL(ColumnValue, '')
+		FROM @FilterColumns 
+		WHERE ColumnName IN ('TicketStatus', 'Tickets.TicketStatus');
+
+		IF ISNULL(@StatusFilterVal, '') <> '' 
+		   AND LOWER(@StatusFilterVal) NOT LIKE '%select all%' 
+		   AND LOWER(@StatusFilterVal) NOT LIKE '%any%'
+		BEGIN
+			-- Map textual status names to integer status values (Active=0, MoreInfo=1, Resolved=2, Closed=3, Hold=4)
+			SET @StatusFilterVal = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@StatusFilterVal, 'Active', '0'), 'MoreInfo', '1'), 'Resolved', '2'), 'Closed', '3'), 'Hold', '4');
+
+			SET @Where += ' AND Tickets.TicketStatus IN (SELECT CAST(LTRIM(RTRIM(value)) AS INT) FROM STRING_SPLIT(''' + REPLACE(@StatusFilterVal, '''', '''''' ) + ''', '','')) AND Tickets.TicketStatus <> 3 ';
+		END
+		ELSE
+		BEGIN
+			SET @Where += ' AND Tickets.TicketStatus IN (0, 1, 2) ';
+		END
+	END
+
+
+	---- Due to following condition  Active = 0, MoreInfo = 1, Resolved = 2 status are skipp so Commented 
+	/*
+	ELSE IF(@ListName IN (N'opentickets', N'unassigned', N'mytickets', N'assignedToMe'))
+	BEGIN  
+		SET @Where += ' AND Tickets.TicketStatus != 3 ';
+	END 
+	*/
+
+	IF(@ListName = N'livetickets')
+	BEGIN
+		SET @Where += ' AND Tickets.IsLive = 1 AND Tickets.TargetDate IS NOT NULL '
+	END
+	ELSE
+	BEGIN
+		SET @Where += ' AND  ISNULL(Tickets.IsLive, 0) <> 1   '
+	END
+
+    ----------------------------------------------------
+    -- Build ORDER BY Clause
+    ----------------------------------------------------
+    SELECT
+        @OrderBy +=
+            CASE WHEN LEN(@OrderBy)=0
+                 THEN ''
+                 ELSE ', '
+            END +
+            QUOTENAME(ColumnName) + ' ' +
+            CASE
+             ---   WHEN UPPER(SortDirection)='ASC' THEN 'ASC'
+			 WHEN UPPER(SortDirection) = 'ASCENDING' THEN 'ASC'
+                ELSE 'DESC'
+            END
+    FROM @SortColumns;
+
+    IF @OrderBy = ''
+        SET @OrderBy = '[CreatedDate] DESC';
+
+   ----------------------------------------------------
+    --  Userwise Project Mapping
+    ----------------------------------------------------
+     Drop table if exists #tempProjectIds, #tempCategoryName ,#tempTicketType ,#tempPriority,#TempFinalList ,#tempTicketEvents,#TempFinalList
+	CREATE TABLE #tempProjectIds ( Id INT);
+	Create Table #tempCategoryName ( CategoryName nvarchar(50));
+	Create Table #tempTicketType ( TicketType nvarchar(50));
+	Create Table #tempPriority ( TPriority nvarchar(50));
+
+	--select  RoleCategoryProjectMapping.ProjectId 
+	--from [dbo].[RoleCategoryProjectMapping] 
+	--INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	--where UserId = @UserId
+	
+	IF EXISTS(
+		SELECT 1 FROM [dbo].[IdentityUserRoles] ur WITH(NOLOCK)
+		INNER JOIN [dbo].[IdentityRoles] r WITH(NOLOCK) ON r.Id = ur.RoleId
+		WHERE ur.UserId = @UserId AND r.Name IN ('Admin', 'TdAdministrators', 'Administrator')
+	)
+	BEGIN
+		INSERT INTO #tempProjectIds(Id)
+		SELECT ProjectId FROM [dbo].[Projects] WITH(NOLOCK);
+	END
+	ELSE
+	BEGIN
+		INSERT INTO #tempProjectIds(Id)
+		SELECT DISTINCT CAST(TRIM(value) AS INT)
+		FROM [dbo].[RoleCategoryProjectMapping] WITH(NOLOCK)
+		CROSS APPLY STRING_SPLIT(RoleCategoryProjectMapping.ProjectId ,',')
+		INNER JOIN IdentityUserRoles WITH(NOLOCK) ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+		WHERE UserId = @UserId;
+	END
+
+	----------------------------------------------------
+    --  Userwise Category Mapping
+    ----------------------------------------------------
+	insert into #tempCategoryName ( CategoryName)
+	select Distinct (cast(trim(value) as nvarchar(50)))
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT( RoleCategoryProjectMapping.CategoryName, ',') 
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+
+	----------------------------------------------------
+    ----  Userwise Ticket Type Mapping
+    ----------------------------------------------------
+	insert into #tempTicketType ( TicketType)
+	select Distinct (cast(trim(value) as nvarchar(50)))
+	from [dbo].[RoleCategoryProjectMapping] 
+	CROSS APPLY STRING_SPLIT( RoleCategoryProjectMapping.TicketType, ',') 
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+	----------------------------------------------------
+    ----  Userwise Priority Type Mapping
+    ----------------------------------------------------
+	insert into #tempPriority ( TPriority)
+	select Distinct (cast(trim(value) as nvarchar(50)))  
+	from dbo.RoleCategoryProjectMapping
+	CROSS APPLY STRING_SPLIT(RoleCategoryProjectMapping.[Priority], ',')
+	INNER JOIN IdentityUserRoles ON IdentityUserRoles.RoleId = RoleCategoryProjectMapping.RoleId
+	where UserId = @UserId
+
+
+    ----------------------------------------------------
+    -- Final SQL
+    ----------------------------------------------------
+	
+	---LEFT JOIN #tempPriority TP ON TP.TPriority COLLATE DATABASE_DEFAULT  = Tickets.Priority COLLATE DATABASE_DEFAULT
+        SET @SQL = '
+        SELECT Tickets.TicketId, Tickets.TicketType,Category,Title,Details,IsHtml,TagList,CreatedBy,CreatedDate,Owner,AssignedTo,TicketStatus,CurrentStatusDate,CurrentStatusSetBy,
+			LastUpdateBy, Tickets.ReworkCount,
+			ISNULL((SELECT TOP 1 EventDate 
+						FROM dbo.TicketEvents WITH(NOLOCK) 
+						WHERE TicketId = Tickets.TicketId ORDER BY EventId DESC), Tickets.LastUpdateDate) AS LastUpdateDate,
+			Priority,AffectsCustomer,Tickets.ProjectId,DueDate,EstimatedDuration,ActualDuration,TargetDate,ResolutionDate,
+			ReceivedDate, ParentTicketId,[Projects].ProjectName,ApprovedTask,ApprovedDateTime,
+			---( DATEDIFF(DAY , GETDATE(),DueDate))
+			CASE WHEN  ISNULL(IsLive,0) = 1  THEN  DATEDIFF(DAY , Cast (GETDATE() as Date),cast (LastUpdateDate as Date )) 
+			ELSE  DATEDIFF(DAY , cast (GETDATE() as date ), cast (DueDate as date) )  END 
+			AS RemaningDays ,[Projects].ProjectColor 
+			,COUNT(*) OVER() AS TotalRecords ,  CAST(''''  AS Nvarchar(250)) as DevQaLive   ,Tickets.IsLive AS IsLive  INTO  #TempFinalList
+          FROM dbo.Tickets WITH(NOLOCK)
+	LEFT JOIN [Projects] WITH(NOLOCK) ON [Projects].ProjectId = Tickets.ProjectId
+	LEFT JOIN #tempProjectIds T ON T.Id = Tickets.ProjectId
+	LEFT JOIN #tempCategoryName C ON C.CategoryName COLLATE DATABASE_DEFAULT = Tickets.Category COLLATE DATABASE_DEFAULT
+	-- INNER JOIN #tempTicketType TT ON TT.TicketType COLLATE DATABASE_DEFAULT = Tickets.TicketType  COLLATE DATABASE_DEFAULT
+    ' + @Where + '
+
+    ORDER BY ' + @OrderBy + '
+    OFFSET ' + CAST(@Offset AS NVARCHAR(20)) + ' ROWS
+    FETCH NEXT ' + CAST(@PageSize AS NVARCHAR(20)) + ' ROWS ONLY;' + CHAR(13) + CHAR(10);
+
+
+	  
+	  SET @SQL =  @SQL + '	  
+			SELECT  TicketId,STRING_AGG(isnull(Status,'' ''), '' | '') WITHIN GROUP (ORDER BY 
+			CASE WHEN STATUS = ''PASS'' THEN 1 
+			 WHEN STATUS = ''ForceClose'' THEN 2 
+			ELSE 3 END
+			)  as StatusHistory  into #tempTicketEvents
+			from (
+			select   EventBy,Ti.Status, Ti.TicketId,EventId, It.DesignationName,ROW_NUMBER() OVER (PARTITION BY TicketId, EventBy ORDER BY EventId DESC) AS EventRowNum
+			FROM [dbo].[TicketEvents]  Ti with(nolock)
+			inner join [dbo].[IdentityUsers] It with(nolock) on  Ti.EventBy = It.Id 
+			where TicketId IN  ( select  TicketId from #TempFinalList) and DesignationName in (''Developer'',''QA'') 
+			) as tbl
+			where tbl.EventRowNum = 1 
+			GROUP BY TicketId ' + CHAR(13) + CHAR(10);
+
+  SET @SQL =  @SQL + '	  update TA SET  DevQaLive =  StatusHistory
+  FROM  #TempFinalList TA
+  INNER JOIN  #tempTicketEvents Tab  on TA.TicketId = Tab.TicketId ' + CHAR(13) + CHAR(10);
+
+    SET @SQL =  @SQL + '  	select  * from #TempFinalList ' + CHAR(13) + CHAR(10);
+ 
+
+	print @SQL
+    
+	EXEC sp_executesql @SQL;
+	
+	Drop table if exists #tempProjectIds, #tempCategoryName, #tempTicketType, #tempPriority
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_GetTicketSubTasks]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+---- =============================================
+---- Author:		Vishnu
+---- Create date: 16-07-2026
+---- Description: this for get TicketSubTasks
+---- =============================================
+CREATE PROCEDURE [dbo].[usp_GetTicketSubTasks]
+    @ParentTicketId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+ 
+    SELECT
+        TicketId,
+        ParentTicketId,
+        Title,
+        TicketStatus,
+        AssignedTo,
+        Priority,
+        TicketType,
+        Category,
+        Details,
+        ProjectId
+    FROM Tickets
+    WHERE ParentTicketId = @ParentTicketId
+    ORDER BY CreatedDate ASC;
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityModule_Delete]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE PROCEDURE [dbo].[usp_IdentityModule_Delete]
+(
+    @ID INT
+)
+AS
+BEGIN
+    DELETE FROM Mst_Module
+    WHERE ID = @ID
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityModule_GetById]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE PROCEDURE [dbo].[usp_IdentityModule_GetById]
+(
+    @ID INT
+)
+AS
+BEGIN
+    SELECT ID, Name, HeadGroup, ProjectID, DisplayOrder
+    FROM Mst_Module
+    WHERE ID = @ID
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityModule_Insert]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu Madnani
+-- Create date: 12-06-2026
+-- Description:	Insert details in Mst_Module
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityModule_Insert]
+(
+    @Name         NVARCHAR(100),
+    @HeadGroup    INT = NULL,
+    @ProjectID    INT = NULL,
+    @DisplayOrder INT = NULL
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @NextOrder INT;
+
+    IF @DisplayOrder IS NULL
+    BEGIN
+        -- Auto-assign next DisplayOrder within SAME Project + SAME Header
+        SELECT @NextOrder = ISNULL(MAX(DisplayOrder), 0) + 1
+        FROM Mst_Module
+        WHERE ProjectID = @ProjectID
+          AND ISNULL(HeadGroup, -1) = ISNULL(@HeadGroup, -1);
+    END
+    ELSE
+    BEGIN
+        SET @NextOrder = @DisplayOrder;
+    END
+
+    INSERT INTO Mst_Module (HeadGroup, ProjectID, DisplayOrder, Name)
+    VALUES (@HeadGroup, @ProjectID, @NextOrder, @Name);
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityModule_List]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =====================================================
+-- Author:		Vishnu Madnani
+-- Create date: 12-08-2026
+-- Description:	usp_IdentityModule_List Sp for ModuleList
+-- ======================================================
+CREATE   PROCEDURE [dbo].[usp_IdentityModule_List]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        Mst_Module.ID,
+        Mst_Module.Name,
+        Mst_Module.HeadGroup,
+        Mst_Module.ProjectID,
+
+        -- Display fields
+        Projects.ProjectName,
+        Mst_Header.Headername,
+        Mst_Module.DisplayOrder
+
+    FROM dbo.Mst_Module
+
+    LEFT JOIN dbo.Projects
+        ON Mst_Module.ProjectID = Projects.ProjectID
+
+    LEFT JOIN dbo.Mst_Header
+        ON Mst_Module.HeadGroup = Mst_Header.ID
+
+    ORDER BY
+        Mst_Module.ProjectID   ASC,
+        Mst_Module.HeadGroup   ASC,   
+        Mst_Module.DisplayOrder ASC;
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityModule_Update]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu Madnani
+-- Create date: 12-06-2026
+-- Description:	Update details in Mst_Module
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityModule_Update]
+(
+    @ID INT,
+    @Name NVARCHAR(100),
+    @HeadGroup INT = NULL,
+    @ProjectID INT = NULL,
+    @DisplayOrder INT = NULL
+)
+AS
+BEGIN
+    UPDATE Mst_Module
+    SET Name = @Name,
+        HeadGroup = @HeadGroup,
+        ProjectID = @ProjectID,
+        DisplayOrder = @DisplayOrder
+    WHERE ID = @ID
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityRoleFeatures_List]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu
+-- Create date: 30-06-2026
+-- Description:	RoleFeatures_List
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityRoleFeatures_List]
+(
+    @RoleId NVARCHAR(128)
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        F.Id AS IdentityFeatureId,
+        F.Name AS FeatureName,
+        F.ParentFeatureId,
+        F.Area,
+        F.ControllerName,
+        F.ActionName,
+        F.DisplayOrder,
+        P.RoleId,
+        ISNULL(P.Visible, 0) AS Visible,
+        ISNULL(P.[Add], 0) AS [Add],
+        ISNULL(P.[Edit], 0) AS Edit,
+        ISNULL(P.[Delete], 0) AS [Delete]
+    FROM [dbo].[IdentityFeature] F
+    LEFT JOIN [dbo].[IdentityRoleFeature] P 
+        ON F.Id = P.IdentityFeatureId
+        AND P.RoleId = @RoleId
+    ORDER BY F.DisplayOrder;
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityRoleFeatures_Save]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu
+-- Create date: 30-06-2026
+-- Description:	save new & Delete old value
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityRoleFeatures_Save]
+(
+    @RoleId NVARCHAR(128),
+    @IdentityFeatureId NVARCHAR(128),
+    @Visible BIT,
+    @Add BIT,
+    @Edit BIT,
+    @Delete BIT
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS
+    (
+        SELECT 1
+        FROM IdentityRoleFeature
+        WHERE RoleId = @RoleId
+          AND IdentityFeatureId = @IdentityFeatureId
+    )
+    BEGIN
+        UPDATE IdentityRoleFeature
+        SET
+            Visible = @Visible,
+            [Add] = @Add,
+            [Edit] = @Edit,
+            [Delete] = @Delete
+        WHERE RoleId = @RoleId
+          AND IdentityFeatureId = @IdentityFeatureId;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO IdentityRoleFeature
+        (
+            RoleId,
+            IdentityFeatureId,
+            Visible,
+            [Add],
+            [Edit],
+            [Delete]
+        )
+        VALUES
+        (
+            @RoleId,
+            @IdentityFeatureId,
+            @Visible,
+            @Add,
+            @Edit,
+            @Delete
+        );
+    END
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityRoles_Delete]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu
+-- Create date: 30-06-2026
+-- Description:	Delete
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityRoles_Delete]
+(
+    @Id VARCHAR(MAX)
+)
+AS
+BEGIN
+    DELETE FROM IdentityRoles
+    WHERE Id = @Id
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityRoles_GetById]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu
+-- Create date: 30-06-2026
+-- Description:	for get ID from IdentityRoles
+-- =============================================
+CREATE  PROCEDURE [dbo].[usp_IdentityRoles_GetById]
+(
+    @Id NVARCHAR(128)
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        Id,
+        Name,
+        DisplayName,
+        Description,
+        Discriminator, IsDefault
+    FROM dbo.IdentityRoles
+    WHERE Id = @Id;
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityRoles_Insert]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu Madnani
+-- Create date: 29-06-2026
+-- Description:	Insert details in IdentityRoles
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityRoles_Insert]
+(
+    @Name NVARCHAR(100),
+    @DisplayName NVARCHAR(100),
+    @Description NVARCHAR(500),
+    @Discriminator NVARCHAR(100)
+)
+AS
+BEGIN
+    INSERT INTO IdentityRoles
+    (
+        Id,
+        Name,
+        DisplayName,
+        Description,
+        Discriminator
+    )
+    VALUES
+    (
+        CONVERT(VARCHAR(MAX), NEWID()),
+        @Name,
+        @DisplayName,
+        @Description,
+        @Discriminator
+    )
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityRoles_List]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu Madnani
+-- Create date: 29-06-2026
+-- Description:	usp_IdentityRoles_List Sp for RoleList
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityRoles_List]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        Id,
+        Name,
+        DisplayName,
+        Description,
+        Discriminator,
+        IsDefault
+    FROM dbo.IdentityRoles
+    ORDER BY  [Name];
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_IdentityRoles_Update]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		Vishnu
+-- Create date: 30-06-2026
+-- Description:	Edit/Update
+-- =============================================
+CREATE PROCEDURE [dbo].[usp_IdentityRoles_Update]
+(
+    @Id VARCHAR(MAX),
+    @Name NVARCHAR(100),
+    @DisplayName NVARCHAR(100),
+    @Description NVARCHAR(500),
+    @Discriminator NVARCHAR(100)
+)
+AS
+BEGIN
+    UPDATE IdentityRoles
+    SET 
+        Name = @Name,
+        DisplayName = @DisplayName,
+        Description = @Description,
+        Discriminator = @Discriminator
+    WHERE Id = @Id
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[usp_SaveRoleCategoryProject]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+---- =============================================
+---- Author:		Vishnu
+---- Create date: 10-07-2026 to 21-07-2026
+---- Description:	save CategoryProject
+---- =============================================
+
+CREATE PROCEDURE [dbo].[usp_SaveRoleCategoryProject]
+(
+    @RoleId NVARCHAR(128),
+    @Categories NVARCHAR(MAX),
+    @Projects NVARCHAR(MAX),
+    @TicketType NVARCHAR(MAX),
+    @Priority NVARCHAR(MAX)
+)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ProjectNames NVARCHAR(MAX) = '';
+
+    SELECT @ProjectNames = STRING_AGG(ProjectName, ',')
+    FROM Projects
+    WHERE ProjectId IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@Projects, ','));
+
+    IF EXISTS (SELECT 1 FROM RoleCategoryProjectMapping WHERE RoleId = @RoleId)
+    BEGIN
+        UPDATE RoleCategoryProjectMapping
+        SET
+            CategoryName = @Categories,
+            ProjectId    = @Projects,
+            ProjectName  = @ProjectNames,
+            TicketType   = @TicketType,
+            Priority     = @Priority
+        WHERE RoleId = @RoleId;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO RoleCategoryProjectMapping (RoleId, CategoryName, ProjectId, ProjectName, TicketType, Priority)
+        VALUES (@RoleId, @Categories, @Projects, @ProjectNames, @TicketType, @Priority);
+    END
+END
+GO
+
+/****** Object:  StoredProcedure [dbo].[uspGetUserPermission]    Script Date: 28-09-2026 17:06:29 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+-- =============================================
+-- Author:		<Author,,Name>
+-- Create date: <Create Date,,>
+-- Description:	<Description,,>
+-- EXEC uspGetUserPermission @controller ='tickets' , @action='unassigned', @UserId = '4bde4640-ef3a-4c19-9489-8b238c47b326'
+-- EXEC uspGetUserPermission @controller ='Role', @action ='Index',  @userid='4bde4640-ef3a-4c19-9489-8b238c47b326'
+-- =============================================
+CREATE  PROCEDURE [dbo].[uspGetUserPermission]
+@controller as varchar(200),
+@action as varchar(200),
+@userid as varchar(50)
+AS
+BEGIN
+	SET NOCOUNT ON;
+	
+	
+
+	select distinct  IdentityUsers.UserName, ---cast(IdentityRoleFeature.RoleId as varchar(50)) as RoleId, cast( IdentityRoleFeature.IdentityFeatureId as varchar(50)) as IdentityFeatureId, 
+			IdentityRoleFeature.Visible, IdentityRoleFeature.[Add], IdentityRoleFeature.Edit, IdentityRoleFeature.[Delete], 
+	    [IdentityFeature].ControllerName, [IdentityFeature].ActionName
+	from 
+		[dbo].[IdentityUserRoles]  with(nolock) 
+	INNER JOIN [IdentityRoles] with(nolock)  ON  IdentityRoles.Id = IdentityUserRoles.RoleId
+	INNER JOIN IdentityUsers with(nolock)  ON IdentityUsers.Id = IdentityUserRoles.UserId
+	INNER JOIN IdentityRoleFeature with(nolock)  ON IdentityRoleFeature.RoleId = IdentityRoles.Id
+	INNER JOIN [IdentityFeature] with(nolock)  ON [IdentityFeature].Id = IdentityRoleFeature.IdentityFeatureId
+	where 
+		UserId =@userid
+		--AND Lower(ISNULL([IdentityFeature].ControllerName,'')) = LOWER(ISNULL(@controller,''))
+		--AND Lower(ISNULL([IdentityFeature].ActionName,'')) = LOWER(ISNULL(@action,''))
+		AND Visible = 1
+    
+END
+GO
+

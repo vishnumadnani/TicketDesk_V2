@@ -1,0 +1,2056 @@
+@using TicketDesk.Localization.Views.UserAdministration
+@model PagedList.IPagedList<TicketDesk.Web.Client.Models.UserAccountInfoViewModel>
+@section title{
+  @Index.Title
+}
+@section styles {
+  @Styles.Render("~/content/select2")
+}
+@section scripts
+{
+  @Scripts.Render("~/bundles/select2")
+  @Scripts.Render("~/bundles/admin-users")
+  <script type="text/javascript">
+        $(document).ready(function () {
+            window.adminUsers.activate();
+
+            // Server-side real-time search across all users with pagination reset
+            var userSearchTimer = null;
+            $('#userFilterInput').on('keyup input', function () {
+                var query = ($(this).val() || '').trim();
+                clearTimeout(userSearchTimer);
+                userSearchTimer = setTimeout(function () {
+                    var pageSize = $('#userPageSizeSelect').val() || 14;
+                    if (window.adminUsers && window.adminUsers.paging) {
+                        window.adminUsers.paging.beginChangePage();
+                    }
+                    $.ajax({
+                        url: '@Url.Action("PageList", "UserAdministration")',
+                        type: 'GET',
+                        data: { page: 1, pageSize: pageSize, search: query },
+                        success: function (data) {
+                            $('#userListBody').html(data);
+                            if (window.adminUsers && window.adminUsers.completeChangeList) {
+                                window.adminUsers.completeChangeList();
+                            }
+                        },
+                        error: function () {
+                            if (window.adminUsers && window.adminUsers.completeChangeList) {
+                                window.adminUsers.completeChangeList();
+                            }
+                        }
+                    });
+                }, 250);
+            });
+
+            // ========================================================
+            // Create User Modal Logic with Select2
+            // ========================================================
+            var $createUserModal = $('#createUserModal');
+            var $createUserForm = $('#createUserForm');
+            var $errorAlert = $('#createUserErrorAlert');
+            var $btnSubmit = $('#btnSubmitCreateUserModal');
+
+            function syncSelect2Colors() {
+                $('#createDesignationName, #createHeadUserId, #createHodUserId, #editDesignationName, #editHeadUserId, #editHodUserId').each(function () {
+                    var $sel = $(this);
+                    var val = $sel.val();
+                    var $container = $sel.siblings('.select2-container');
+                    var $chosen = $container.find('.select2-choice .select2-chosen');
+                    var text = ($chosen.text() || '').trim();
+                    if (!val || val === '' || text.indexOf('Select ') === 0) {
+                        $chosen.css('color', '#98A2B3');
+                        $container.removeClass('has-value');
+                    } else {
+                        $chosen.css('color', '#101828');
+                        $container.addClass('has-value');
+                    }
+                });
+            }
+
+            function initModalSelect2() {
+                if ($.fn.select2) {
+                    $('#createDesignationName').select2({ placeholder: "Select designation", width: '100%' });
+                    $('#createHeadUserId').select2({ placeholder: "Select head", width: '100%' });
+                    $('#createHodUserId').select2({ placeholder: "Select hod", width: '100%' });
+                    $('#editDesignationName').select2({ placeholder: "Select designation", width: '100%' });
+                    $('#editHeadUserId').select2({ placeholder: "Select head", width: '100%' });
+                    $('#editHodUserId').select2({ placeholder: "Select hod", width: '100%' });
+                    syncSelect2Colors();
+                }
+            }
+
+            //TODO : Added By Vishnu 10-12-2026
+            // ========================================================
+            // Edit User Roles Tag Multi-Select (matches Default New User Roles)
+            // ========================================================
+            (function initEditRolesTagMultiSelect() {
+                var $container = $('#tag_container_editRoles');
+                var $select = $('#editUserRoles');
+                var $box = $('#box_editRoles');
+                var $input = $('#input_editRoles');
+                var $menu = $('#menu_editRoles');
+                var placeholderText = 'Select roles...';
+
+                function getSelectedIds() {
+                    return $select.val() || [];
+                }
+
+                function setSelectedIds(ids) {
+                    $select.val(ids || []);
+                    window.syncEditRolesTagUI();
+                }
+
+                window.syncEditRolesTagUI = function () {
+                    var selectedIds = getSelectedIds();
+                    var $list = $box.find('.tag-badge-list');
+                    $list.empty();
+
+                    $.each(selectedIds, function (i, id) {
+                        var $opt = $menu.find('.tag-option-item[data-id="' + id + '"]');
+                        var label = $opt.length ? $opt.attr('data-val') : id;
+                        var $badge = $('<span class="tag-badge-item"></span>').attr('data-id', id);
+                        $badge.append($('<span></span>').text(label));
+                        $badge.append($('<span class="tag-badge-remove"></span>').attr('data-id', id));
+                        $list.append($badge);
+                    });
+
+                    if (selectedIds.length === 0) {
+                        $input.attr('placeholder', placeholderText);
+                    } else {
+                        $input.removeAttr('placeholder');
+                    }
+
+                    var query = $.trim($input.val()).toLowerCase();
+                    var idsLower = $.map(selectedIds, function (id) { return $.trim(id).toLowerCase(); });
+                    var visibleCount = 0;
+
+                    $menu.find('.tag-option-item').each(function () {
+                        var id = $.trim($(this).attr('data-id')).toLowerCase();
+                        var isSelected = $.inArray(id, idsLower) !== -1;
+                        var text = $(this).text().toLowerCase();
+                        if (!isSelected && (!query || text.indexOf(query) !== -1)) {
+                            $(this).show();
+                            visibleCount++;
+                        } else {
+                            $(this).hide();
+                        }
+                    });
+
+                    if (visibleCount === 0) {
+                        var msg = query.length > 0 ? 'No matching roles' : 'No more roles';
+                        $menu.find('.tag-no-options').text(msg).show();
+                    } else {
+                        $menu.find('.tag-no-options').hide();
+                    }
+                };
+
+                function addRoleById(id) {
+                    if (!id) return;
+                    var current = getSelectedIds();
+                    if ($.inArray(id, current) === -1) {
+                        current.push(id);
+                        setSelectedIds(current);
+                    }
+                    $input.val('');
+                    window.syncEditRolesTagUI();
+                }
+
+                function removeRoleById(id) {
+                    var current = getSelectedIds();
+                    var index = $.inArray(id, current);
+                    if (index !== -1) {
+                        current.splice(index, 1);
+                        setSelectedIds(current);
+                    }
+                }
+
+                $box.on('click', function (e) {
+                    if ($(e.target).hasClass('tag-badge-remove')) {
+                        var idToRemove = $(e.target).attr('data-id');
+                        removeRoleById(idToRemove);
+                        return;
+                    }
+                    if ($(e.target).hasClass('tag-arrow-icon')) {
+                        $container.toggleClass('open');
+                        if ($container.hasClass('open')) {
+                            $input.focus();
+                        }
+                        return;
+                    }
+                    $container.addClass('open');
+                    $input.focus();
+                });
+
+                $input.on('focus', function () {
+                    $box.addClass('focused');
+                    $container.addClass('open');
+                }).on('blur', function () {
+                    $box.removeClass('focused');
+                }).on('keydown', function (e) {
+                    if (e.keyCode === 8 && $(this).val() === '') {
+                        var ids = getSelectedIds();
+                        if (ids.length > 0) {
+                            removeRoleById(ids[ids.length - 1]);
+                        }
+                    }
+                }).on('keyup input', function () {
+                    window.syncEditRolesTagUI();
+                });
+
+                $menu.on('click', '.tag-option-item', function (e) {
+                    e.stopPropagation();
+                    var id = $(this).attr('data-id');
+                    addRoleById(id);
+                    $input.focus();
+                });
+
+                $(document).on('click.editRolesTag', function (e) {
+                    if (!$(e.target).closest($container).length) {
+                        $container.removeClass('open');
+                    }
+                });
+            })();
+
+            $(document).on('change', '#createDesignationName, #createHeadUserId, #createHodUserId, #editDesignationName, #editHeadUserId, #editHodUserId', function () {
+                syncSelect2Colors();
+            });
+
+            initModalSelect2();
+
+            function openCreateUserModal() {
+                $('body').addClass('modal-open');
+                $createUserForm[0].reset();
+                $errorAlert.hide().empty();
+                $('.password-input-wrap input').attr('type', 'password');
+                $('.btn-toggle-pwd .eye-icon').show();
+                $('.btn-toggle-pwd .eye-off-icon').hide();
+                $btnSubmit.prop('disabled', false).text('Create User');
+                $createUserModal.fadeIn(180, function () {
+                    if ($.fn.select2) {
+                        $('#createDesignationName').select2('val', '');
+                        $('#createHeadUserId').select2('val', '');
+                        $('#createHodUserId').select2('val', '');
+                        syncSelect2Colors();
+                    }
+                });
+            }
+
+            function closeCreateUserModal() {
+                $createUserModal.fadeOut(150);
+                $('body').removeClass('modal-open');
+                if ($.fn.select2) {
+                    $('#createDesignationName').select2('close');
+                    $('#createHeadUserId').select2('close');
+                    $('#createHodUserId').select2('close');
+                }
+            }
+
+            // Open modal on clicking Add New User button
+            $('#btnAddNewUser').on('click', function (e) {
+                e.preventDefault();
+                openCreateUserModal();
+            });
+
+            // Close modal button
+            $('#btnCloseCreateUserModal, #btnCancelCreateUserModal').on('click', function (e) {
+                e.preventDefault();
+                closeCreateUserModal();
+            });
+
+            // Toggle password visibility
+            $(document).on('click', '.btn-toggle-pwd', function (e) {
+                e.preventDefault();
+                var targetId = $(this).data('target');
+                var $input = $(targetId);
+                var isPassword = $input.attr('type') === 'password';
+                $input.attr('type', isPassword ? 'text' : 'password');
+                $(this).find('.eye-icon').toggle(!isPassword);
+                $(this).find('.eye-off-icon').toggle(isPassword);
+            });
+
+            // Handle Create User AJAX form submission
+            $createUserForm.on('submit', function (e) {
+                e.preventDefault();
+                $errorAlert.hide().empty();
+
+                var pwd = $('#createUserPassword').val();
+                var confirmPwd = $('#createUserConfirmPassword').val();
+
+                if (pwd !== confirmPwd) {
+                    $errorAlert.html('Password and Confirmation Password do not match.').fadeIn(150);
+                    return;
+                }
+
+                $btnSubmit.prop('disabled', true).text('Creating User...');
+
+                var formData = $createUserForm.serialize();
+
+                $.ajax({
+                    url: '@Url.Action("New", "UserAdministration")',
+                    type: 'POST',
+                    data: formData,
+                    success: function (res) {
+                        if (res.success) {
+                            closeCreateUserModal();
+                            window.location.reload();
+                        } else {
+                            $btnSubmit.prop('disabled', false).text('Create User');
+                            var errorMsg = res.message || 'An error occurred while creating user.';
+                            $errorAlert.html(errorMsg).fadeIn(150);
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({
+                                    icon: 'warning',
+                                    title: 'Invalid Head / HOD Selection',
+                                    html: errorMsg,
+                                    confirmButtonColor: '#3B7DFD'
+                                });
+                            }
+                        }
+                    },
+                    error: function (xhr) {
+                        $btnSubmit.prop('disabled', false).text('Create User');
+                        $errorAlert.html('Failed to submit. Please try again.').fadeIn(150);
+                    }
+                });
+            });
+
+            // ========================================================
+            // Edit User Modal Logic with Select2
+            // ========================================================
+            var $editUserModal = $('#editUserModal');
+            var $editUserForm = $('#editUserForm');
+            var $editErrorAlert = $('#editUserErrorAlert');
+            var $btnEditSubmit = $('#btnSubmitEditUserModal');
+
+            window.openEditUserModal = function (e, userId) {
+                if (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+                $('body').addClass('modal-open');
+                $editUserForm[0].reset();
+                $('#editUserId').val('');
+                $('#editUserRoles').val([]);
+                if (typeof window.syncEditRolesTagUI === 'function') {
+                    window.syncEditRolesTagUI();
+                }
+                $('#tag_container_editRoles').removeClass('open');
+                $('#box_editRoles').css({ width: '', height: '' });
+                $editErrorAlert.hide().empty();
+                $('.password-input-wrap input').attr('type', 'password');
+                $('.btn-toggle-pwd .eye-icon').show();
+                $('.btn-toggle-pwd .eye-off-icon').hide();
+                $btnEditSubmit.prop('disabled', true).text('Loading...');
+                $editUserModal.fadeIn(180);
+
+                $.ajax({
+                    url: '@Url.Action("GetUserDetails", "UserAdministration")',
+                    type: 'GET',
+                    data: { id: userId },
+                    cache: false,
+                    success: function (res) {
+                        $btnEditSubmit.prop('disabled', !(res && res.success)).text('Save Changes');
+                        if (res && res.success) {
+                            $('#editUserId').val(res.id);
+                            $('#editUserName').val(res.userName);
+                            $('#editEmail').val(res.email);
+                            $('#editDesignationName').val(res.designationName || '');
+                            $('#editPassword').val('');
+                            $('#editConfirmPassword').val('');
+                            $('#editIsLocked').prop('checked', res.isLocked);
+                            $('#editIsDisabled').prop('checked', res.isDisabled);
+
+                            $('#editUserRoles').val(res.roles || []);
+                            if (typeof window.syncEditRolesTagUI === 'function') {
+                                window.syncEditRolesTagUI();
+                            }
+
+                            if ($.fn.select2) {
+                                $('#editDesignationName').select2('val', res.designationName || '');
+                                $('#editHeadUserId').select2('val', res.headUserId || '');
+                                $('#editHodUserId').select2('val', res.hodUserId || '');
+                                syncSelect2Colors();
+                            }
+                        } else {
+                            $editErrorAlert.html(res.message || 'Failed to load user details.').fadeIn(150);
+                        }
+                    },
+                    error: function () {
+                        $btnEditSubmit.prop('disabled', true).text('Save Changes');
+                        $editErrorAlert.html('Error loading user details. Please try again.').fadeIn(150);
+                    }
+                });
+            };
+
+            function closeEditUserModal() {
+                $editUserModal.fadeOut(150);
+                $('body').removeClass('modal-open');
+                $('#tag_container_editRoles').removeClass('open');
+                $('#box_editRoles').css({ width: '', height: '' });
+                if ($.fn.select2) {
+                    $('#editDesignationName').select2('close');
+                    $('#editHeadUserId').select2('close');
+                    $('#editHodUserId').select2('close');
+                }
+            }
+
+            $('#btnCloseEditUserModal, #btnCancelEditUserModal').on('click', function (e) {
+                e.preventDefault();
+                closeEditUserModal();
+            });
+
+            // Handle Edit User AJAX form submission
+            $editUserForm.on('submit', function (e) {
+                e.preventDefault();
+                $editErrorAlert.hide().empty();
+
+                var pwd = $('#editPassword').val();
+                var confirmPwd = $('#editConfirmPassword').val();
+
+                if (pwd && pwd !== confirmPwd) {
+                    $editErrorAlert.html('Password and Confirmation Password do not match.').fadeIn(150);
+                    return;
+                }
+
+                $btnEditSubmit.prop('disabled', true).text('Saving Changes...');
+
+                var formData = $editUserForm.serialize();
+
+                $.ajax({
+                    url: '@Url.Action("UpdateUser", "UserAdministration")',
+                    type: 'POST',
+                    data: formData,
+                    success: function (res) {
+                        if (res.success) {
+                            closeEditUserModal();
+                            window.location.reload();
+                        } else {
+                            $btnEditSubmit.prop('disabled', false).text('Save Changes');
+                            var errorMsg = res.message || 'An error occurred while saving user.';
+                            $editErrorAlert.html(errorMsg).fadeIn(150);
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({
+                                    icon: 'warning',
+                                    title: 'Invalid Head / HOD Selection',
+                                    html: errorMsg,
+                                    confirmButtonColor: '#3B7DFD'
+                                });
+                            }
+                        }
+                    },
+                    error: function (xhr) {
+                        $btnEditSubmit.prop('disabled', false).text('Save Changes');
+                        $editErrorAlert.html('Failed to save changes. Please try again.').fadeIn(150);
+                    }
+                });
+            });
+
+            // ========================================================
+            // Delete User Confirmation Modal Logic
+            // ========================================================
+            var $deleteUserModal = $('#deleteUserModal');
+            var $deleteUserId = $('#deleteUserId');
+            var $deleteUserErrorAlert = $('#deleteUserErrorAlert');
+            var $btnConfirmDelete = $('#btnConfirmDeleteUserModal');
+
+            window.DeleteUser = function (e, userId, userName) {
+                if (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+                $deleteUserId.val(userId);
+                $deleteUserErrorAlert.hide().empty();
+                $btnConfirmDelete.prop('disabled', false).text('Delete');
+                $('body').addClass('modal-open');
+                $deleteUserModal.fadeIn(180);
+            };
+
+            window.openDeleteUserModal = window.DeleteUser;
+
+            function closeDeleteUserModal() {
+                $deleteUserModal.fadeOut(150);
+                $('body').removeClass('modal-open');
+            }
+
+            $('#btnCancelDeleteUserModal').on('click', function (e) {
+                e.preventDefault();
+                closeDeleteUserModal();
+            });
+
+            $('#deleteUserForm').on('submit', function (e) {
+                e.preventDefault();
+                var userId = $deleteUserId.val();
+                if (!userId) return;
+
+                $btnConfirmDelete.prop('disabled', true).text('Deleting...');
+                $deleteUserErrorAlert.hide().empty();
+
+                $.ajax({
+                    url: '@Url.Action("Delete", "UserAdministration")',
+                    type: 'POST',
+                    data: { id: userId },
+                    success: function (res) {
+                        if (res && res.success) {
+                            closeDeleteUserModal();
+                            window.location.reload();
+                        } else {
+                            $btnConfirmDelete.prop('disabled', false).text('Delete');
+                            var errorMsg = (res && res.message) ? res.message : 'Unable to remove user.';
+                            $deleteUserErrorAlert.html(errorMsg).fadeIn(150);
+                        }
+                    },
+                    error: function () {
+                        $btnConfirmDelete.prop('disabled', false).text('Delete');
+                        $deleteUserErrorAlert.html('An error occurred while deleting the user.').fadeIn(150);
+                    }
+                });
+            });
+
+            // ========================================================
+            // Reset Password Confirmation Modal Logic
+            // ========================================================
+            var $resetPasswordModal = $('#resetPasswordModal');
+            var $resetPasswordUserId = $('#resetPasswordUserId');
+            var $resetPasswordAlert = $('#resetPasswordAlert');
+            var $btnConfirmReset = $('#btnConfirmResetPasswordModal');
+
+            window.ResetUserPassword = function (e, userId) {
+                if (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+                $resetPasswordUserId.val(userId);
+                $resetPasswordAlert.hide().empty().removeClass('alert-danger alert-success');
+                $btnConfirmReset.prop('disabled', false).text('Yes, Reset');
+                $('body').addClass('modal-open');
+                $resetPasswordModal.fadeIn(180);
+            };
+            window.openResetUserPasswordModal = window.ResetUserPassword;
+
+            function closeResetPasswordModal() {
+                $resetPasswordModal.fadeOut(150);
+                $('body').removeClass('modal-open');
+            }
+
+            $('#btnCancelResetPasswordModal').on('click', function (e) {
+                e.preventDefault();
+                closeResetPasswordModal();
+            });
+
+            $('#resetPasswordForm').on('submit', function (e) {
+                e.preventDefault();
+                var userId = $resetPasswordUserId.val();
+                if (!userId) return;
+
+                $btnConfirmReset.prop('disabled', true).text('Resetting...');
+                $resetPasswordAlert.hide().empty().removeClass('alert-danger alert-success');
+
+                $.ajax({
+                    url: '@Url.Action("ResetPassword", "UserAdministration")',
+                    type: 'POST',
+                    data: { userId: userId },
+                    success: function (data) {
+                        if (data && data.Success === true) {
+                            $resetPasswordAlert.addClass('alert-success').html(data.Message || 'Password reset successfully to default password.').fadeIn(150);
+                            setTimeout(function () {
+                                closeResetPasswordModal();
+                            }, 1200);
+                        } else {
+                            $btnConfirmReset.prop('disabled', false).text('Yes, Reset');
+                            var errorMsg = (data && data.Message) ? data.Message : 'Password reset failed.';
+                            $resetPasswordAlert.addClass('alert-danger').html(errorMsg).fadeIn(150);
+                        }
+                    },
+                    error: function () {
+                        $btnConfirmReset.prop('disabled', false).text('Yes, Reset');
+                        $resetPasswordAlert.addClass('alert-danger').html('Something went wrong while resetting password.').fadeIn(150);
+                    }
+                });
+            });
+        });
+  </script>
+}
+<style>
+  .user-admin-container {
+    padding: 16px 0;
+    min-height: calc(100vh - 81px);
+  }
+
+  .user-admin-topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .page-breadcrumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: #475467;
+    font-weight: 500;
+    margin-right: 4px;
+    white-space: nowrap;
+  }
+
+    .page-breadcrumb a {
+      color: #475467;
+      text-decoration: none;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+
+      .page-breadcrumb a:hover {
+        color: var(--theme-color, #3B7DFD);
+      }
+
+    .page-breadcrumb .bc-sep {
+      color: #94A3B8;
+      font-size: 16px;
+      line-height: 1;
+      margin: 0 1px;
+    }
+
+    .page-breadcrumb .bc-current {
+      background: rgba(59, 125, 253, 0.06);
+      color: var(--theme-color, #3B7DFD);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+    }
+
+  .user-admin-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .user-search-box {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 235px;
+  }
+
+  .user-search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #64748B;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 5;
+  }
+
+  .user-search-input {
+    padding-left: 35px !important;
+  }
+
+    .user-search-input:focus {
+      border-color: var(--theme-color);
+      box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+    }
+
+    .user-search-input::placeholder {
+      color: #94A3B8;
+      opacity: 1;
+    }
+
+  .btn-add-new-user {
+    background: var(--theme-color);
+    color: #ffffff !important;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 11px 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none !important;
+    transition: all 0.5s ease-in-out;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(79, 70, 229, 0.25);
+  }
+
+    .btn-add-new-user:hover {
+      background-color: var(--white);
+      color: var(--theme-color) !important;
+    }
+
+  /* ========================================================
+       Create User Modal Popup Styling
+       ======================================================== */
+  .create-user-modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    box-sizing: border-box;
+    animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @@keyframes modalFadeIn {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  .create-user-modal-card {
+    background: #ffffff;
+    border-radius: 16px;
+    border: 1px solid var(--border-color, #EAECF0);
+    width: 100%;
+    max-width: 580px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    padding: 0;
+    box-sizing: border-box;
+    position: relative;
+    animation: modalSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    max-height: 90vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  @@keyframes modalSlideUp {
+    from {
+      opacity: 0;
+      -webkit-transition: -webkit-transform .3s ease-out;
+      -o-transition: -o-transform .3s ease-out;
+      transition: transform .3s ease-out;
+      -webkit-transform: translate(0, -25%);
+      -ms-transform: translate(0, -25%);
+      -o-transform: translate(0, -25%);
+      transform: translate(0, -25%);
+    }
+
+    to {
+      opacity: 1;
+      -webkit-transform: translate(0, 0);
+      -ms-transform: translate(0, 0);
+      -o-transform: translate(0, 0);
+      transform: translate(0, 0);
+    }
+  }
+
+  .create-user-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px;
+    border-bottom: 1px solid var(--border-color, #EAECF0);
+    background: #ffffff;
+    flex-shrink: 0;
+  }
+
+  .create-user-modal-title {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--black);
+    margin: 0;
+    line-height: 1.2;
+  }
+
+  .create-user-modal-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: transparent;
+    border: none;
+    color: #98A2B3;
+    cursor: pointer;
+    padding: 0;
+    transition: all 0.15s ease;
+    outline: none;
+  }
+
+    .create-user-modal-close:hover {
+      background-color: #f1f5f9;
+      color: #101828;
+    }
+
+    .create-user-modal-close svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+      stroke: currentColor;
+    }
+
+  .create-user-modal-body {
+    padding: 24px;
+    overflow-y: auto;
+    max-height: calc(90vh - 75px);
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+    .create-user-modal-body::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+
+  .form-row-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .form-group-custom {
+    margin-bottom: 14px;
+    text-align: left;
+  }
+
+  .create-user-modal-body .form-row-grid-2:last-of-type,
+  .create-user-modal-body .form-group-custom:last-of-type,
+  .create-user-modal-body .form-row-grid-2:last-child,
+  .create-user-modal-body .form-group-custom:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .form-field-input {
+    width: 100%;
+    height: 42px;
+    background: #ffffff;
+    border: 1px solid #D0D5DD;
+    border-radius: 8px;
+    padding: 0 14px;
+    font-size: 14px;
+    color: #101828;
+    box-sizing: border-box;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    font-family: inherit;
+  }
+
+    .form-field-input:focus {
+      border-color: #3B7DFD;
+      box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+    }
+
+    .form-field-input::placeholder {
+      color: #98A2B3;
+      opacity: 1;
+    }
+
+  .password-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+    .password-input-wrap .form-field-input {
+      padding-right: 42px;
+    }
+
+  .btn-toggle-pwd {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    outline: none;
+  }
+
+    .btn-toggle-pwd:hover svg {
+      stroke: #475467;
+    }
+
+  /* Select2 Modal Single Choice Styling */
+  .create-user-modal-card .select2-container {
+    width: 100% !important;
+    position: relative !important;
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+    .create-user-modal-card .select2-container .select2-choice,
+    .create-user-modal-card .select2-container.select2-allowclear .select2-choice {
+      height: 42px !important;
+      line-height: 40px !important;
+      border: 1px solid #E2E8F0 !important;
+      border-radius: 8px !important;
+      background-color: var(--white) !important;
+      background-image: none !important;
+      padding: 0 32px 0 14px !important;
+      font-size: 13.5px !important;
+      color: var(--black) !important;
+      display: block !important;
+      box-shadow: none !important;
+      transition: all 0.15s ease-in-out !important;
+      cursor: pointer !important;
+      position: relative !important;
+      box-sizing: border-box !important;
+    }
+
+      .create-user-modal-card .select2-container .select2-choice .select2-chosen,
+      .create-user-modal-card .select2-container.select2-allowclear .select2-choice .select2-chosen,
+      .create-user-modal-card .select2-container .select2-choice > .select2-chosen {
+        margin: 0 !important;
+        padding: 0 !important;
+        margin-right: 24px !important;
+        color: #98A2B3 !important;
+        font-weight: 400 !important;
+        font-size: 14px !important;
+        line-height: 40px !important;
+        text-align: left !important;
+        display: block !important;
+      }
+
+    .create-user-modal-card .select2-container.has-value .select2-choice .select2-chosen {
+      color: #101828 !important;
+    }
+
+    .create-user-modal-card .select2-container .select2-choice.select2-default .select2-chosen {
+      color: #98A2B3 !important;
+    }
+
+    .create-user-modal-card .select2-container .select2-choice abbr {
+      display: none !important;
+    }
+
+    .create-user-modal-card .select2-container .select2-choice .select2-arrow {
+      background: transparent !important;
+      border-left: none !important;
+      width: 24px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      right: 8px !important;
+    }
+
+      .create-user-modal-card .select2-container .select2-choice .select2-arrow b {
+        background: none !important;
+        border: none !important;
+        display: inline-block !important;
+        width: 7px !important;
+        height: 7px !important;
+        border-right: 2px solid #667085 !important;
+        border-bottom: 2px solid #667085 !important;
+        transform: rotate(45deg) translateY(-2px) !important;
+        transition: transform 0.2s ease !important;
+      }
+
+  .create-user-modal-card .select2-dropdown-open .select2-choice .select2-arrow b {
+    transform: rotate(-135deg) translateY(-2px) !important;
+  }
+
+  .create-user-modal-card .select2-container-active .select2-choice,
+  .create-user-modal-card .select2-dropdown-open .select2-choice {
+    border-color: #3b82f6 !important;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+  }
+
+  /* Select2 Dropdown Menu Popup - Floating so never cut off */
+  .select2-drop-mask {
+    z-index: 100040 !important;
+  }
+
+  .select2-drop {
+    z-index: 100050 !important;
+    border-radius: 12px !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+    padding: 6px !important;
+    background: #ffffff !important;
+    box-sizing: border-box !important;
+  }
+
+  .select2-drop-active {
+    border-color: rgba(0, 0, 0, 0.1) !important;
+  }
+  /* Select2 Search Box & Icon */
+  .select2-search {
+    padding: 6px 6px 8px 6px !important;
+    position: relative !important;
+  }
+
+    .select2-search:before {
+      content: '' !important;
+      position: absolute !important;
+      left: 16px !important;
+      top: calc(50% - 1px) !important;
+      transform: translateY(-50%) !important;
+      width: 14px !important;
+      height: 14px !important;
+      background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM5NGEzYjgiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSIxMSIgY3k9IjExIiByPSI4Ij48L2NpcmNsZT48bGluZSB4MT0iMjEiIHkxPSIyMSIgeDI9IjE2LjY1IiB5Mj0iMTYuNjUiPjwvbGluZT48L3N2Zz4=") !important;
+      background-repeat: no-repeat !important;
+      background-size: 14px 14px !important;
+      pointer-events: none !important;
+      z-index: 10 !important;
+    }
+
+    .select2-search input,
+    .select2-search input:focus,
+    .select2-drop .select2-search input,
+    .select2-drop .select2-search input:focus,
+    input.select2-input {
+      height: 36px !important;
+      border: 1px solid #D0D5DD !important;
+      border-radius: 8px !important;
+      font-size: 13px !important;
+      color: #101828 !important;
+      padding: 4px 10px 4px 32px !important;
+      background: #ffffff !important;
+      background-color: #ffffff !important;
+      background-image: none !important;
+      box-shadow: none !important;
+      outline: none !important;
+      box-sizing: border-box !important;
+    }
+
+      .select2-search input:focus,
+      .select2-drop .select2-search input:focus {
+        border-color: #3b82f6 !important;
+        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15) !important;
+        background: #ffffff !important;
+        background-color: #ffffff !important;
+        background-image: none !important;
+      }
+
+  .select2-results {
+    max-height: 280px !important;
+    overscroll-behavior: contain !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+    .select2-results .select2-result {
+      cursor: pointer !important;
+      user-select: none !important;
+    }
+
+    .select2-results .select2-result-label {
+      padding: 8px 12px !important;
+      font-size: 14px !important;
+      font-weight: 500 !important;
+      color: #334155 !important;
+      border-radius: 6px !important;
+      margin-bottom: 2px !important;
+      line-height: normal !important;
+      cursor: pointer !important;
+      user-select: none !important;
+    }
+
+    .select2-results .select2-highlighted {
+      background-color: rgba(59, 125, 253, 0.1) !important;
+      color: var(--theme-color) !important;
+    }
+
+  /* Select2 Multi-Select / Tags Styling */
+  .create-user-modal-card .select2-container-multi {
+    width: 100% !important;
+    height: auto !important;
+    position: relative !important;
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+    .create-user-modal-card .select2-container-multi .select2-choices {
+      min-height: 42px !important;
+      border: 1px solid #D0D5DD !important;
+      border-radius: 8px !important;
+      background-color: #ffffff !important;
+      background-image: none !important;
+      box-shadow: none !important;
+      padding: 4px 32px 4px 6px !important;
+      display: flex !important;
+      flex-wrap: wrap !important;
+      align-items: center !important;
+      gap: 6px !important;
+      box-sizing: border-box !important;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+      position: relative !important;
+      cursor: text !important;
+    }
+
+    .create-user-modal-card .select2-container-multi.select2-container-active .select2-choices {
+      border-color: #3b82f6 !important;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+    }
+
+    .create-user-modal-card .select2-container-multi .select2-choices .select2-search-choice {
+      background: transparent !important;
+      border: none !important;
+      border-radius: 0 !important;
+      color: #101828 !important;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+      letter-spacing: normal !important;
+      text-transform: none !important;
+      padding: 2px 4px !important;
+      margin: 2px 4px 2px 0 !important;
+      box-shadow: none !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 4px !important;
+      line-height: 18px !important;
+      position: relative !important;
+    }
+
+      .create-user-modal-card .select2-container-multi .select2-choices .select2-search-choice > div {
+        padding: 0 !important;
+        margin: 0 !important;
+        line-height: 18px !important;
+        display: inline-block !important;
+      }
+
+    .create-user-modal-card .select2-container-multi .select2-choices .select2-search-choice-close {
+      position: static !important;
+      top: auto !important;
+      right: auto !important;
+      left: auto !important;
+      bottom: auto !important;
+      transform: none !important;
+      width: 14px !important;
+      height: 14px !important;
+      background: transparent !important;
+      background-image: none !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      cursor: pointer !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      text-decoration: none !important;
+    }
+
+      .create-user-modal-card .select2-container-multi .select2-choices .select2-search-choice-close:after {
+        content: '\00d7' !important;
+        font-size: 14px !important;
+        font-weight: 700 !important;
+        color: #475467 !important;
+        line-height: 14px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        height: 14px !important;
+        width: 14px !important;
+        text-align: center !important;
+      }
+
+      .create-user-modal-card .select2-container-multi .select2-choices .select2-search-choice-close:hover:after {
+        color: #101828 !important;
+      }
+
+    .create-user-modal-card .select2-container-multi .select2-choices .select2-search-field {
+      margin: 0 !important;
+      padding: 0 !important;
+      display: flex !important;
+      align-items: center !important;
+    }
+
+      .create-user-modal-card .select2-container-multi .select2-choices .select2-search-field input {
+        height: 30px !important;
+        border: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        padding: 0 4px !important;
+        font-size: 13px !important;
+        color: #101828 !important;
+        font-family: inherit !important;
+      }
+
+  /* //TODO : Added By Vishnu 10-12-2026 - Tag Multi-Select for Edit User Roles (matches Default New User Roles) */
+  .tag-multi-container {
+    position: relative;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .tag-multi-box {
+    min-height: 42px !important;
+    height: 42px;
+    background-color: #ffffff !important;
+    border: 1px solid #D0D5DD !important;
+    border-radius: 8px !important;
+    padding: 4px 32px 4px 6px !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    cursor: text;
+    transition: all 0.15s ease !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    resize: both !important;
+    overflow: auto !important;
+    max-width: 100% !important;
+  }
+
+    .tag-multi-container.open .tag-multi-box,
+    .tag-multi-box.focused {
+      border-color: #3B7DFD !important;
+      box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12) !important;
+    }
+
+  .tag-badge-item {
+    background: #F1F4F9 !important;
+    border: none !important;
+    border-radius: 6px !important;
+    color: #475569 !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    padding: 5px 10px 5px 12px !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    line-height: 1.2 !important;
+    user-select: none;
+  }
+
+  .tag-badge-remove {
+    width: 12px !important;
+    height: 12px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+  }
+
+    .tag-badge-remove::after {
+      content: "" !important;
+      width: 9px;
+      height: 9px;
+      display: inline-block;
+      background-color: #475467;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+    }
+
+    .tag-badge-remove:hover::after {
+      background-color: #0F172A;
+    }
+
+  html body .create-user-modal-card .tag-multi-container .tag-multi-box input.tag-input-field,
+  html body .create-user-modal-card .tag-multi-container .tag-multi-box input.tag-input-field:focus,
+  html body .create-user-modal-card .tag-multi-container .tag-multi-box input.tag-input-field:focus-visible,
+  html body .create-user-modal-card .tag-multi-container .tag-multi-box input.tag-input-field:hover,
+  html body .create-user-modal-card .tag-multi-container .tag-multi-box input.tag-input-field:active {
+    border: 0 none transparent !important;
+    border-width: 0 !important;
+    outline: 0 none transparent !important;
+    outline-width: 0 !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    -webkit-box-shadow: none !important;
+    font-size: 13px !important;
+    color: #0F172A !important;
+    padding: 2px 4px !important;
+    margin: 0 !important;
+    flex: 1 1 50px !important;
+    min-width: 50px !important;
+    height: 24px !important;
+    line-height: 24px !important;
+    font-family: inherit !important;
+    border-radius: 0 !important;
+  }
+
+  .tag-arrow-icon {
+    position: absolute;
+    right: 12px;
+    top: 15px;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid #64748B;
+    border-bottom: 2px solid #64748B;
+    transform: rotate(45deg);
+    cursor: pointer;
+    z-index: 5;
+    transition: transform 0.2s ease;
+  }
+
+  .tag-multi-container.open .tag-arrow-icon {
+    transform: rotate(-135deg);
+    top: 17px;
+  }
+
+  .tag-dropdown-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: #ffffff !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 8px !important;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12) !important;
+    z-index: 100050 !important;
+    padding: 6px !important;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+
+  .tag-multi-container.open .tag-dropdown-menu {
+    display: block !important;
+  }
+
+  .tag-option-item {
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #334155;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+    .tag-option-item:hover {
+      background-color: rgba(59, 125, 253, 0.08) !important;
+      color: var(--theme-color, #3B7DFD) !important;
+      font-weight: 600 !important;
+    }
+
+  .tag-no-options {
+    padding: 8px 12px;
+    font-size: 13px;
+    color: #94A3B8;
+    font-style: italic;
+  }
+
+  /* Checkbox & Help Text Styling */
+  .custom-checkbox-wrap {
+    margin-bottom: 8px;
+    text-align: left;
+  }
+
+  .custom-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    margin: 0;
+    user-select: none;
+  }
+
+  .custom-checkbox-input {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    width: 17px !important;
+    height: 17px !important;
+    border: 1.5px solid #D0D5DD !important;
+    border-radius: 5px !important;
+    background-color: #ffffff !important;
+    cursor: pointer !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    position: relative !important;
+    transition: all 0.15s ease-in-out !important;
+    outline: none !important;
+    box-shadow: none !important;
+    flex-shrink: 0 !important;
+    vertical-align: middle !important;
+    box-sizing: border-box !important;
+  }
+
+    .custom-checkbox-input:hover {
+      border-color: #3B7DFD !important;
+    }
+
+    .custom-checkbox-input:focus,
+    .custom-checkbox-input:active {
+      outline: none !important;
+      box-shadow: none !important;
+    }
+
+    .custom-checkbox-input:checked {
+      border-color: #3B7DFD !important;
+      background-color: #ffffff !important;
+    }
+
+      .custom-checkbox-input:checked:after {
+        content: '' !important;
+        display: block !important;
+        width: 4.5px !important;
+        height: 8.5px !important;
+        border: solid #3B7DFD !important;
+        border-width: 0 1.75px 1.75px 0 !important;
+        transform: rotate(45deg) translate(-0.5px, -1px) !important;
+      }
+
+  .custom-checkbox-text {
+    font-size: 14px;
+    font-weight: 600;
+    color: #101828;
+  }
+
+  .custom-checkbox-desc {
+    font-size: 11px;
+    line-height: 1.35;
+    color: #98A2B3;
+    margin: 4px 0 0 25px;
+  }
+
+  .form-field-label-with-info {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .roles-info-icon {
+    display: inline-flex;
+    align-items: center;
+    color: #98A2B3;
+  }
+
+  .create-user-modal-footer {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 8px -24px -24px -24px;
+    padding: 24px;
+    border-top: 1px solid var(--border-color, #EAECF0);
+    background: #ffffff;
+  }
+
+  .btn-modal-cancel {
+    flex: 1;
+    padding: 14px 30px 12px;
+    line-height: 1;
+    background: #ffffff;
+    border: 1px solid #D0D5DD;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #344054;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    outline: none;
+  }
+
+    .btn-modal-cancel:hover {
+      background: #F8FAFC;
+      border-color: #CBD5E1;
+    }
+
+  .btn-modal-submit {
+    flex: 1;
+  }
+
+    .btn-modal-submit:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+  /* ================= Delete Confirmation Modal (Exact Match to Design) ================= */
+  .delete-user-modal-dialog {
+    background: #ffffff;
+    border-radius: 16px;
+    border: 1px solid var(--border-color, #EAECF0);
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.16), 0 4px 12px rgba(0, 0, 0, 0.05);
+    width: 100%;
+    max-width: 440px;
+    padding: 24px;
+    box-sizing: border-box;
+    text-align: center;
+    position: relative;
+    animation: modalSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .delete-modal-icon-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 20px;
+  }
+
+  .delete-modal-icon-circle {
+    width: 70px;
+    height: 70px;
+    border-radius: 50%;
+    background-color: #FFDED9;
+    border: 6px solid #FFF2F0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+
+    .delete-modal-icon-circle svg {
+      width: 32px;
+      height: 32px;
+    }
+
+  .delete-modal-title {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--black, #101828);
+    margin: 0 0 8px 0;
+  }
+
+  .delete-modal-subtitle {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #475467;
+    margin: 0 0 24px 0;
+  }
+
+  .delete-modal-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .btn-delete-cancel,
+  .btn-delete-confirm {
+    flex: 1 1 0;
+    height: 44px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    transition: all 0.15s ease-in-out;
+    font-family: inherit;
+  }
+
+  .btn-delete-cancel {
+    background: #ffffff;
+    border: 1px solid #D0D5DD;
+    color: #344054;
+  }
+
+    .btn-delete-cancel:hover {
+      background: #F8FAFC;
+      border-color: #CBD5E1;
+      color: #0F172A;
+    }
+
+  .btn-delete-confirm {
+    background: #D92D20;
+    border: 1px solid #D92D20;
+    color: #ffffff;
+  }
+
+    .btn-delete-confirm:hover {
+      background: var(--white, #ffffff);
+      color: #D92D20;
+      border-color: #D92D20;
+    }
+
+    .btn-delete-confirm:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+  /* Reset Password Modal Styles */
+  .reset-modal-icon-circle {
+    width: 70px;
+    height: 70px;
+    border-radius: 50%;
+    background-color: #d6edff;
+    border: 6px solid #F4F9FF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+
+    .reset-modal-icon-circle svg {
+      width: 30px;
+      height: 30px;
+    }
+
+  .btn-reset-confirm {
+    flex: 1 1 0;
+    height: 44px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    transition: all 0.15s ease-in-out;
+    font-family: inherit;
+    background: var(--theme-color, #3B7DFD);
+    border: 1px solid var(--theme-color, #3B7DFD);
+    color: #ffffff;
+  }
+
+    .btn-reset-confirm:hover {
+      background: var(--white, #ffffff);
+      color: var(--theme-color, #3B7DFD);
+      border-color: var(--theme-color, #3B7DFD);
+    }
+
+    .btn-reset-confirm:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+</style>
+
+<main class="user-admin-container">
+  <div class="user-admin-topbar">
+    <div class="page-breadcrumb">
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+        <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+        <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+        <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+        <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+      <span class="bc-sep">&rsaquo;</span>
+      <span>Settings</span>
+      <span class="bc-sep">&rsaquo;</span>
+      <span class="bc-current">User Accounts</span>
+    </div>
+    <div class="user-admin-controls">
+      <!-- Search User Box -->
+      <div class="user-search-box">
+        <span class="user-search-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 20 20" fill="none">
+            <path d="M17.5 17.5L13.875 13.875M15.8333 9.16667C15.8333 12.8486 12.8486 15.8333 9.16667 15.8333C5.48477 15.8333 2.5 12.8486 2.5 9.16667C2.5 5.48477 5.48477 2.5 9.16667 2.5C12.8486 2.5 15.8333 5.48477 15.8333 9.16667Z" stroke="#64748B" stroke-width="1.67" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <input type="text" id="userFilterInput" class="user-search-input" placeholder="Search user..." autocomplete="off" />
+      </div>
+
+      <!-- Add New User Button -->
+      <a href="@Url.Action("New", "UserAdministration")" class="btn-add-new-user" id="btnAddNewUser">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+        <span>Add New User</span>
+      </a>
+    </div>
+  </div>
+
+  <div id="userListBody">
+    @Html.Partial("_UserList", Model)
+  </div>
+</main>
+
+<!-- Create User Modal Popup -->
+<div id="createUserModal" class="create-user-modal-backdrop" style="display: none;">
+  <div class="create-user-modal-card">
+    <div class="create-user-modal-header">
+      <h3 class="create-user-modal-title">Create a New User</h3>
+      <button type="button" class="create-user-modal-close" id="btnCloseCreateUserModal" title="Close">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="create-user-modal-body">
+      <form id="createUserForm" autocomplete="off">
+        @Html.AntiForgeryToken()
+        <div id="createUserErrorAlert" class="alert alert-danger" style="display: none; padding: 10px 14px; font-size: 13px; border-radius: 8px; margin-bottom: 16px;"></div>
+
+        <!-- Row 1: User Name & Email -->
+        <div class="form-row-grid-2">
+          <div class="form-group-custom">
+            <label class="form-field-label">User Name</label>
+            <input type="text" name="UserName" id="createUserName" class="form-field-input" placeholder="Enter user name" required autocomplete="off" />
+          </div>
+          <div class="form-group-custom">
+            <label class="form-field-label">Email</label>
+            <input type="email" name="Email" id="createUserEmail" class="form-field-input" placeholder="Enter email address" required autocomplete="off" />
+          </div>
+        </div>
+
+        <!-- Row 2: Password -->
+        <div class="form-group-custom">
+          <label class="form-field-label">Password</label>
+          <div class="password-input-wrap">
+            <input type="password" name="Password" id="createUserPassword" class="form-field-input" placeholder="Enter your password" required autocomplete="new-password" />
+            <button type="button" class="btn-toggle-pwd" tabindex="-1" data-target="#createUserPassword">
+              <svg class="eye-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <svg class="eye-off-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 3: Confirm Password -->
+        <div class="form-group-custom">
+          <label class="form-field-label">Confirm Password</label>
+          <div class="password-input-wrap">
+            <input type="password" name="ConfirmPassword" id="createUserConfirmPassword" class="form-field-input" placeholder="Enter your password" required autocomplete="new-password" />
+            <button type="button" class="btn-toggle-pwd" tabindex="-1" data-target="#createUserConfirmPassword">
+              <svg class="eye-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <svg class="eye-off-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 4: Display Name & Designation -->
+        <div class="form-row-grid-2">
+          <div class="form-group-custom">
+            <label class="form-field-label">Display Name</label>
+            <input type="text" name="DisplayName" id="createUserDisplayName" class="form-field-input" placeholder="Enter display name" autocomplete="off" />
+          </div>
+          <div class="form-group-custom">
+            <label class="form-field-label">Designation</label>
+            <select name="DesignationName" id="createDesignationName" class="form-field-input select2-dropdown" style="width: 100%;">
+              <option value="">Select designation</option>
+              <option value="Developer">Developer</option>
+              <option value="QA">QA</option>
+              <option value="admin">admin</option>
+              <option value="HOD">HOD</option>
+              <option value="Head">Head</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Row 5: Head & HOD -->
+        <div class="form-row-grid-2">
+          <div class="form-group-custom">
+            <label class="form-field-label">Head</label>
+            <select name="HeadUserId" id="createHeadUserId" class="form-field-input select2-dropdown" style="width: 100%;">
+              <option value="">Select head</option>
+              @if (ViewBag.AllUsersList != null)
+              {
+                foreach (var u in (IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList)
+                {
+                  var uHead = ((IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList).FirstOrDefault(x => x.Id == u.HeadUserId);
+                  var uHeadName = uHead != null ? (!string.IsNullOrWhiteSpace(uHead.DisplayName) ? uHead.DisplayName : uHead.UserName) : "";
+                  <option value="@u.Id" data-head-id="@(u.HeadUserId ?? "")" data-head-name="@uHeadName">@(string.IsNullOrWhiteSpace(u.DisplayName) ? u.UserName : u.DisplayName)</option>
+                }
+              }
+            </select>
+          </div>
+          <div class="form-group-custom">
+            <label class="form-field-label">HOD</label>
+            <select name="HodUserId" id="createHodUserId" class="form-field-input select2-dropdown" style="width: 100%;">
+              <option value="">Select hod</option>
+              @if (ViewBag.AllUsersList != null)
+              {
+                foreach (var u in (IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList)
+                {
+                  <option value="@u.Id">@(string.IsNullOrWhiteSpace(u.DisplayName) ? u.UserName : u.DisplayName)</option>
+                }
+              }
+            </select>
+          </div>
+        </div>
+
+        <!-- Row 6: Action Buttons -->
+        <div class="create-user-modal-footer">
+          <button type="button" class="btn-modal-cancel" id="btnCancelCreateUserModal">Cancel</button>
+          <button type="submit" class="btn-modal-submit btn" id="btnSubmitCreateUserModal">Create User</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Edit User Modal Popup -->
+<div id="editUserModal" class="create-user-modal-backdrop" style="display: none;">
+  <div class="create-user-modal-card">
+    <div class="create-user-modal-header">
+      <h3 class="create-user-modal-title">Edit User</h3>
+      <button type="button" class="create-user-modal-close" id="btnCloseEditUserModal" title="Close">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="create-user-modal-body">
+      <form id="editUserForm" autocomplete="off">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="Id" id="editUserId" />
+        <div id="editUserErrorAlert" class="alert alert-danger" style="display: none; padding: 10px 14px; font-size: 13px; border-radius: 8px; margin-bottom: 16px;"></div>
+
+        <!-- Row 1: User Name & Email -->
+        <div class="form-row-grid-2">
+          <div class="form-group-custom">
+            <label class="form-field-label">User Name</label>
+            <input type="text" name="UserName" id="editUserName" class="form-field-input" placeholder="Enter user name" required autocomplete="off" />
+          </div>
+          <div class="form-group-custom">
+            <label class="form-field-label">Email</label>
+            <input type="email" name="Email" id="editEmail" class="form-field-input" placeholder="Enter email address" required autocomplete="off" />
+          </div>
+        </div>
+
+        <!-- Designation -->
+        <div class="form-group-custom">
+          <label class="form-field-label">Designation</label>
+          <select name="DesignationName" id="editDesignationName" class="form-field-input select2-dropdown" style="width: 100%;">
+            <option value="">Select designation</option>
+            <option value="Developer">Developer</option>
+            <option value="QA">QA</option>
+            <option value="admin">admin</option>
+            <option value="HOD">HOD</option>
+            <option value="Head">Head</option>
+          </select>
+        </div>
+
+        <!-- Row 2: Password -->
+        <div class="form-group-custom">
+          <label class="form-field-label">Password</label>
+          <div class="password-input-wrap">
+            <input type="password" name="Password" id="editPassword" class="form-field-input" placeholder="Enter your password" autocomplete="new-password" />
+            <button type="button" class="btn-toggle-pwd" tabindex="-1" data-target="#editPassword">
+              <svg class="eye-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <svg class="eye-off-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 3: Confirm Password -->
+        <div class="form-group-custom">
+          <label class="form-field-label">Confirm Password</label>
+          <div class="password-input-wrap">
+            <input type="password" name="ConfirmPassword" id="editConfirmPassword" class="form-field-input" placeholder="Enter your password" autocomplete="new-password" />
+            <button type="button" class="btn-toggle-pwd" tabindex="-1" data-target="#editConfirmPassword">
+              <svg class="eye-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <svg class="eye-off-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 4: Checkboxes (Locked & Disabled) -->
+        <div class="form-row-grid-2" style="margin-bottom: 6px;">
+          <div class="custom-checkbox-wrap">
+            <label class="custom-checkbox-label">
+              <input type="checkbox" name="IsLocked" id="editIsLocked" value="true" class="custom-checkbox-input" />
+              <span class="custom-checkbox-text">Locked</span>
+            </label>
+            <p class="custom-checkbox-desc">Determines if the account has been locked. Temporary locks are created by invalid login attempts.</p>
+          </div>
+          <div class="custom-checkbox-wrap">
+            <label class="custom-checkbox-label">
+              <input type="checkbox" name="IsDisabled" id="editIsDisabled" value="true" class="custom-checkbox-input" />
+              <span class="custom-checkbox-text">Disabled</span>
+            </label>
+            <p class="custom-checkbox-desc">Determines if the account has been disabled by an administrator.</p>
+          </div>
+        </div>
+
+        <!-- Row 5: Roles -->
+        <div class="form-group-custom">
+          <div class="form-field-label-with-info">
+            <label class="form-field-label" style="margin-bottom: 0;">Roles</label>
+            <span class="roles-info-icon" title="Determines user permissions and access">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="16" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+              </svg>
+            </span>
+          </div>
+          @* //TODO : Added By Vishnu 10-12-2026 *@
+          <div class="tag-multi-container" id="tag_container_editRoles">
+            <select name="Roles" id="editUserRoles" multiple="multiple" style="display: none;">
+              @if (ViewBag.AllRolesList != null)
+              {
+                foreach (var r in (IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskRole>)ViewBag.AllRolesList)
+                {
+                  <option value="@r.Id">@r.DisplayName</option>
+                }
+              }
+            </select>
+
+            <div class="tag-multi-box" id="box_editRoles">
+              <div class="tag-badge-list" style="display: contents;"></div>
+              <input type="text" class="tag-input-field" id="input_editRoles" placeholder="Select roles..." autocomplete="off" style="border: 0 none transparent !important; border-width: 0 !important; outline: 0 none transparent !important; outline-width: 0 !important; box-shadow: none !important; -webkit-box-shadow: none !important; background: transparent !important; border-radius: 0 !important;" />
+              <span class="tag-arrow-icon" title="Toggle roles list"></span>
+            </div>
+
+            <div class="tag-dropdown-menu" id="menu_editRoles">
+              @if (ViewBag.AllRolesList != null)
+              {
+                foreach (var r in (IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskRole>)ViewBag.AllRolesList)
+                {
+                  <div class="tag-option-item" data-id="@r.Id" data-val="@r.DisplayName">
+                    <span>@r.DisplayName</span>
+                  </div>
+                }
+              }
+              <div class="tag-no-options" style="display: none;">No more roles</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 6: Head & HOD -->
+        <div class="form-row-grid-2">
+          <div class="form-group-custom">
+            <label class="form-field-label">Head</label>
+            <select name="HeadUserId" id="editHeadUserId" class="form-field-input select2-dropdown" style="width: 100%;">
+              <option value="">Select head</option>
+              @if (ViewBag.AllUsersList != null)
+              {
+                foreach (var u in (IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList)
+                {
+                  var uHead = ((IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList).FirstOrDefault(x => x.Id == u.HeadUserId);
+                  var uHeadName = uHead != null ? (!string.IsNullOrWhiteSpace(uHead.DisplayName) ? uHead.DisplayName : uHead.UserName) : "";
+                  var uHod = ((IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList).FirstOrDefault(x => x.Id == u.HodUserId);
+                  var uHodName = uHod != null ? (!string.IsNullOrWhiteSpace(uHod.DisplayName) ? uHod.DisplayName : uHod.UserName) : "";
+                  <option value="@u.Id" data-head-id="@(u.HeadUserId ?? "")" data-head-name="@uHeadName" data-hod-id="@(u.HodUserId ?? "")" data-hod-name="@uHodName">@(string.IsNullOrWhiteSpace(u.DisplayName) ? u.UserName : u.DisplayName)</option>
+                }
+              }
+            </select>
+          </div>
+          <div class="form-group-custom">
+            <label class="form-field-label">HOD</label>
+            <select name="HodUserId" id="editHodUserId" class="form-field-input select2-dropdown" style="width: 100%;">
+              <option value="">Select hod</option>
+              @if (ViewBag.AllUsersList != null)
+              {
+                foreach (var u in (IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList)
+                {
+                  var uHead = ((IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList).FirstOrDefault(x => x.Id == u.HeadUserId);
+                  var uHeadName = uHead != null ? (!string.IsNullOrWhiteSpace(uHead.DisplayName) ? uHead.DisplayName : uHead.UserName) : "";
+                  var uHod = ((IEnumerable<TicketDesk.Web.Identity.Model.TicketDeskUser>)ViewBag.AllUsersList).FirstOrDefault(x => x.Id == u.HodUserId);
+                  var uHodName = uHod != null ? (!string.IsNullOrWhiteSpace(uHod.DisplayName) ? uHod.DisplayName : uHod.UserName) : "";
+                  <option value="@u.Id" data-head-id="@(u.HeadUserId ?? "")" data-head-name="@uHeadName" data-hod-id="@(u.HodUserId ?? "")" data-hod-name="@uHodName">@(string.IsNullOrWhiteSpace(u.DisplayName) ? u.UserName : u.DisplayName)</option>
+                }
+              }
+            </select>
+          </div>
+        </div>
+
+        <!-- Row 7: Action Buttons -->
+        <div class="create-user-modal-footer">
+          <button type="button" class="btn-modal-cancel" id="btnCancelEditUserModal">Cancel</button>
+          <button type="submit" class="btn-modal-submit btn" id="btnSubmitEditUserModal">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Delete User Confirmation Modal Matching User's Design -->
+<div id="deleteUserModal" class="create-user-modal-backdrop" style="display: none;">
+  <div class="delete-user-modal-dialog">
+    <!-- Trash Icon in Soft Red/Pink Circle Badge -->
+    <div class="delete-modal-icon-wrap">
+      <div class="delete-modal-icon-circle">
+        <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M35.75 10.0834L34.6138 28.4627C34.3236 33.1585 34.1784 35.5064 33.0014 37.1945C32.4194 38.029 31.6702 38.7334 30.8013 39.2627C29.0439 40.3334 26.6915 40.3334 21.9867 40.3334C17.2757 40.3334 14.9202 40.3334 13.1616 39.2607C12.2921 38.7304 11.5427 38.0248 10.9609 37.1889C9.78427 35.4981 9.64233 33.1469 9.35845 28.4445L8.25 10.0834" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M5.5 10.0833H38.5M29.4355 10.0833L28.1839 7.50146C27.3526 5.78643 26.9369 4.92892 26.2198 4.3941C26.0608 4.27548 25.8923 4.16995 25.7162 4.07858C24.9222 3.66663 23.9692 3.66663 22.0633 3.66663C20.1095 3.66663 19.1326 3.66663 18.3254 4.09585C18.1465 4.19097 17.9758 4.30077 17.815 4.4241C17.0897 4.98058 16.6845 5.86947 15.8741 7.64726L14.7637 10.0833" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M17.4167 30.25L17.4167 19.25" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M26.5833 30.25L26.5833 19.25" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" />
+        </svg>
+      </div>
+    </div>
+
+    <h3 class="delete-modal-title">Confirm User Deletion?</h3>
+    <p class="delete-modal-subtitle">
+      Are you sure you want to delete this user?<br />
+      This action cannot be undone.
+    </p>
+
+    <div id="deleteUserErrorAlert" class="alert alert-danger" style="display: none; padding: 10px 14px; font-size: 13px; border-radius: 8px; margin-bottom: 16px; text-align: left;"></div>
+
+    <form id="deleteUserForm">
+      <input type="hidden" id="deleteUserId" name="id" />
+      <div class="delete-modal-actions">
+        <button type="button" class="btn-delete-cancel" id="btnCancelDeleteUserModal">Cancel</button>
+        <button type="submit" class="btn-delete-confirm" id="btnConfirmDeleteUserModal">Delete</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Reset Password Confirmation Modal Matching User's Design -->
+<div id="resetPasswordModal" class="create-user-modal-backdrop" style="display: none;">
+  <div class="delete-user-modal-dialog">
+    <!-- Key Icon in Soft Blue Circle Badge -->
+    <div class="delete-modal-icon-wrap">
+      <div class="reset-modal-icon-circle">
+        <svg xmlns="http://www.w3.org/2000/svg" width="7" height="12" viewBox="0 0 7 12" fill="none">
+          <path d="M0.75 3.25C0.75 1.86929 1.8693 0.75 3.25 0.75C4.6307 0.75 5.75 1.86929 5.75 3.25C5.75 4.10691 5.31886 4.86314 4.66166 5.31358C3.97833 5.78194 3.25 6.42157 3.25 7.25" stroke="#3B7DFD" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M3.25 10.75H3.25898" stroke="#3B7DFD" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+    </div>
+
+    <h3 class="delete-modal-title">Reset Password?</h3>
+    <p class="delete-modal-subtitle">
+      Are you sure you want to reset the password for this user to default?
+    </p>
+
+    <div id="resetPasswordAlert" class="alert" style="display: none; padding: 10px 14px; font-size: 13px; border-radius: 8px; margin-bottom: 16px; text-align: left;"></div>
+
+    <form id="resetPasswordForm">
+      <input type="hidden" id="resetPasswordUserId" name="userId" />
+      <div class="delete-modal-actions">
+        <button type="button" class="btn-delete-cancel" id="btnCancelResetPasswordModal">Cancel</button>
+        <button type="submit" class="btn-reset-confirm" id="btnConfirmResetPasswordModal">Yes, Reset</button>
+      </div>
+    </form>
+  </div>
+</div>

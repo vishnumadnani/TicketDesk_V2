@@ -1,0 +1,546 @@
+@using TicketDesk.Web.Identity
+@using Microsoft.AspNet.Identity
+@{
+    var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+    var currentUserId = User.Identity.IsAuthenticated ? User.Identity.GetUserId() : null;
+    bool canSearch = currentUserId != null && (User.IsInRole("TdAdministrators") || User.IsInRole("Admin") || tdAccountManager.HasPermission(currentUserId, "search", "Index", true) || tdAccountManager.HasPermission(currentUserId, "search", "index", true));
+    bool canCreateTicket = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "ticket", "new", true);
+    bool canViewLeaveAppr = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "LeaveManagement", "LeaveApproval", true);
+    bool canViewLeaveApps = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "LeaveManagement", "LeaveApplications", true);
+}
+@if (!canSearch)
+{
+    <script type="text/javascript">
+        window.openGlobalSearchModal = function () { };
+    </script>
+    return;
+}
+<style>
+    .kira-search-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        z-index: 100090;
+        background: rgba(15, 23, 42, 0.45);
+        display: none;
+        align-items: flex-start;
+        justify-content: center;
+        padding-top: 140px;
+        box-sizing: border-box;
+    }
+    .kira-search-modal {
+        background: #ffffff;
+        width: 620px;
+        max-width: 92vw;
+        border-radius: 16px;
+        box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(226, 232, 240, 0.9);
+        overflow: hidden;
+        animation: kiraSearchModalSlide 0.15s ease-out;
+        display: flex;
+        flex-direction: column;
+        max-height: calc(90vh - 140px);
+    }
+    @@keyframes kiraSearchModalSlide {
+        from {
+            opacity: 0;
+            transform: translateY(-12px) scale(0.98);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+    }
+    .kira-search-header,
+    .kira-search-header:focus-within {
+        display: flex;
+        align-items: center;
+        padding: 12px 18px;
+        border-bottom: 1px solid #F1F5F9;
+        gap: 12px;
+        background: #ffffff;
+        border-top-left-radius: 16px;
+        border-top-right-radius: 16px;
+        outline: none !important;
+        box-shadow: none !important;
+    }
+    .kira-search-header svg.search-icon {
+        flex-shrink: 0;
+        color: #64748B;
+    }
+    #globalSearchInput.kira-search-input,
+    #globalSearchInput.kira-search-input:focus,
+    #globalSearchInput.kira-search-input:focus-visible,
+    #globalSearchInput.kira-search-input:hover,
+    #globalSearchInput.kira-search-input:active,
+    .kira-search-input,
+    .kira-search-input:focus,
+    .kira-search-input:focus-visible,
+    .kira-search-input:hover,
+    .kira-search-input:active {
+        flex: 1;
+        border: none !important;
+        border-color: transparent !important;
+        outline: none !important;
+        outline-style: none !important;
+        outline-width: 0 !important;
+        box-shadow: none !important;
+        -webkit-appearance: none !important;
+        -moz-appearance: none !important;
+        appearance: none !important;
+        font-size: 14px;
+        font-weight: 400;
+        color: #0F172A;
+        background: transparent !important;
+        padding: 0 4px !important;
+        margin: 0 !important;
+        height: 32px !important;
+        line-height: 32px !important;
+    }
+    .kira-search-input::placeholder {
+        color: #94A3B8;
+    }
+    .kira-search-badge {
+        font-size: 11px;
+        font-weight: 600;
+        color: #64748B;
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 5px;
+        padding: 2px 6px;
+        line-height: 1;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    .kira-search-body {
+        padding: 10px 12px;
+        overflow-y: auto;
+        flex: 1;
+        max-height: 440px;
+    }
+    .kira-search-section-label {
+        font-size: 11.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        color: #94A3B8;
+        padding: 8px 10px 4px 10px;
+        margin: 0;
+    }
+    .kira-search-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 12px;
+        border-radius: 9px;
+        cursor: pointer;
+        text-decoration: none !important;
+        color: #334155;
+        margin: 2px 0;
+        transition: background-color 0.1s ease, color 0.1s ease;
+    }
+    .kira-search-item:hover,
+    .kira-search-item.active {
+        background-color: #F1F5F9;
+        color: #0F172A;
+    }
+    .kira-search-item-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        flex: 1;
+    }
+    .kira-search-item-icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748B;
+        flex-shrink: 0;
+    }
+    .kira-search-item.active .kira-search-item-icon {
+        background: #E2E8F0;
+        color: #0F172A;
+    }
+    .kira-search-item-title {
+        font-size: 13.5px;
+        font-weight: 500;
+        color: #1E293B;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .kira-search-item-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+        margin-left: 12px;
+    }
+    .kira-search-id-pill {
+        font-size: 12px;
+        font-weight: 600;
+        color: #64748B;
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 4px;
+        padding: 2px 6px;
+    }
+    .kira-search-project-pill {
+        font-size: 11.5px;
+        font-weight: 500;
+        color: #475569;
+        background: #F1F5F9;
+        border-radius: 4px;
+        padding: 2px 7px;
+    }
+    .kira-search-status-pill {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 7px;
+        border-radius: 12px;
+    }
+    .kira-search-status-active { background: #DCFCE7; color: #166534; }
+    .kira-search-status-running { background: #BAFFEA; color: #047857; }
+    .kira-search-status-resolved { background: #FEF3C7; color: #92400E; }
+    .kira-search-status-closed { background: #FEE2E2; color: #991B1B; }
+    .kira-search-status-hold { background: #FEF08A; color: #854D0E; }
+
+    .kira-search-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 18px;
+        background: #FAF5FF;
+        background-color: #F8FAFC;
+        border-top: 1px solid #F1F5F9;
+        font-size: 12px;
+        color: #64748B;
+    }
+    .kira-search-footer-hints {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+    .kira-search-hint {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .kira-search-hint-key {
+        font-size: 10.5px;
+        font-weight: 600;
+        background: #ffffff;
+        border: 1px solid #CBD5E1;
+        border-radius: 4px;
+        padding: 1px 5px;
+        box-shadow: 0 1px 1px rgba(0,0,0,0.04);
+        color: #475569;
+    }
+    .kira-search-empty {
+        padding: 36px 20px;
+        text-align: center;
+        color: #64748B;
+        font-size: 14px;
+    }
+    .kira-search-shimmer {
+        background: linear-gradient(90deg, #F1F5F9 25%, #E2E8F0 37%, #F1F5F9 63%);
+        background-size: 400% 100%;
+        animation: kiraShimmer 1.4s ease infinite;
+    }
+    @@keyframes kiraShimmer {
+        0% { background-position: 100% 0; }
+        100% { background-position: 0 0; }
+    }
+</style>
+
+<div id="globalSearchModalOverlay" class="kira-search-overlay">
+    <div class="kira-search-modal" onclick="event.stopPropagation()">
+        <!-- Header Input -->
+        <div class="kira-search-header">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="globalSearchInput" class="kira-search-input" placeholder="Search tickets, IDs (#190), or commands..." autocomplete="off" autofocus="autofocus" />
+            <span class="kira-search-badge" onclick="closeGlobalSearchModal()" style="cursor:pointer;">ESC</span>
+        </div>
+
+        <!-- Results Body -->
+        <div class="kira-search-body" id="globalSearchResultsContainer">
+            <!-- Dynamic Tickets Section -->
+            <div id="globalTicketResultsWrap">
+                <div class="kira-search-section-label" id="globalResultsSectionTitle">Recent tickets</div>
+                <div id="globalTicketResultsList">
+                    <div class="kira-search-empty">Loading tickets...</div>
+                </div>
+            </div>
+
+            <!-- Global Navigation Section -->
+            <div style="margin-top: 10px;">
+                <div class="kira-search-section-label">Navigate</div>
+                <a href="@Url.Action("Index", "TicketCenter", new { area = "" })" class="kira-search-item">
+                    <div class="kira-search-item-left">
+                        <div class="kira-search-item-icon">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                        </div>
+                        <span class="kira-search-item-title">Dashboard / Ticket Center</span>
+                    </div>
+                </a>
+                <a href="@Url.Action("Index", "TicketCenter", new { area = "" })" class="kira-search-item">
+                    <div class="kira-search-item-left">
+                        <div class="kira-search-item-icon">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+                        </div>
+                        <span class="kira-search-item-title">Tickets</span>
+                    </div>
+                </a>
+                @if (canViewLeaveAppr)
+                {
+                    <a href="@Url.Action("LeaveApproval", "LeaveManagement", new { area = "" })" class="kira-search-item">
+                        <div class="kira-search-item-left">
+                            <div class="kira-search-item-icon">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                            </div>
+                            <span class="kira-search-item-title">Leave Approval</span>
+                        </div>
+                    </a>
+                }
+                @if (canViewLeaveApps)
+                {
+                    <a href="@Url.Action("LeaveApplications", "LeaveManagement", new { area = "" })" class="kira-search-item">
+                        <div class="kira-search-item-left">
+                            <div class="kira-search-item-icon">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                            </div>
+                            <span class="kira-search-item-title">Leave Application</span>
+                        </div>
+                    </a>
+                }
+                @if (canCreateTicket)
+                {
+                    <div class="kira-search-item" onclick="closeGlobalSearchModal(); if (window.openNewTicketModal) window.openNewTicketModal();">
+                        <div class="kira-search-item-left">
+                            <div class="kira-search-item-icon" style="background:#EBF2FE; color:#3B82F6; border-color:#BFDBFE;">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                            </div>
+                            <span class="kira-search-item-title" style="color:#3B82F6; font-weight:600;">+ New Ticket</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Footer Hints -->
+        <div class="kira-search-footer">
+            <div class="kira-search-footer-hints">
+                <div class="kira-search-hint">
+                    <span class="kira-search-hint-key">&uarr;</span>
+                    <span class="kira-search-hint-key">&darr;</span>
+                    <span>Navigate</span>
+                </div>
+                <div class="kira-search-hint">
+                    <span class="kira-search-hint-key">&crarr;</span>
+                    <span>Select</span>
+                </div>
+            </div>
+            <div class="kira-search-hint">
+                <span class="kira-search-hint-key">ESC</span>
+                <span>Close</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="text/javascript">
+    (function () {
+        var searchTimer = null;
+        var ticketBaseUrl = '@Url.Content("~/ticket/")';
+
+        window.openGlobalSearchModal = function () {
+            var $overlay = $('#globalSearchModalOverlay');
+            var $input = $('#globalSearchInput');
+
+            $overlay.css('display', 'flex').show();
+            $input.val('');
+            
+            // Focus immediately and ensure focus is retained after rendering
+            if ($input.length) {
+                $input[0].focus();
+            }
+            setTimeout(function () {
+                $input.focus();
+            }, 30);
+            setTimeout(function () {
+                $input.focus();
+            }, 120);
+
+            fetchSearchResults('');
+        };
+
+        window.closeGlobalSearchModal = function () {
+            $('#globalSearchModalOverlay').fadeOut(120);
+        };
+
+        function getStatusClass(status) {
+            if (!status) return 'kira-search-status-active';
+            var s = status.toLowerCase();
+            if (s === 'running') return 'kira-search-status-running';
+            if (s === 'resolved') return 'kira-search-status-resolved';
+            if (s === 'closed') return 'kira-search-status-closed';
+            if (s === 'hold') return 'kira-search-status-hold';
+            return 'kira-search-status-active';
+        }
+
+        function renderResults(tickets, isRecent) {
+            var $list = $('#globalTicketResultsList');
+            var $title = $('#globalResultsSectionTitle');
+            $list.empty();
+
+            if (isRecent) {
+                $title.text('Recent tickets');
+            } else {
+                $title.text('Matching tickets');
+            }
+
+            if (!tickets || tickets.length === 0) {
+                $list.html('<div class="kira-search-empty">No matching tickets found</div>');
+                return;
+            }
+
+            $.each(tickets, function (i, item) {
+                var detailUrl = ticketBaseUrl + item.id;
+                var statusClass = getStatusClass(item.status);
+                var $row = $('<a href="' + detailUrl + '" class="kira-search-item">' +
+                    '<div class="kira-search-item-left">' +
+                    '<div class="kira-search-item-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg></div>' +
+                    '<span class="kira-search-item-title">' + item.title + '</span>' +
+                    '</div>' +
+                    '<div class="kira-search-item-right">' +
+                    (item.project ? '<span class="kira-search-project-pill">' + item.project + '</span>' : '') +
+                    '<span class="kira-search-status-pill ' + statusClass + '">' + item.status + '</span>' +
+                    '<span class="kira-search-id-pill">#' + item.id + '</span>' +
+                    '</div>' +
+                    '</a>');
+
+                if (i === 0) {
+                    $row.addClass('active');
+                }
+                $list.append($row);
+            });
+        }
+
+        function renderShimmerSkeleton() {
+            var $list = $('#globalTicketResultsList');
+            $list.empty();
+            for (var i = 0; i < 4; i++) {
+                var $shimmer = $('<div class="kira-search-item" style="pointer-events: none; opacity: 0.95;">' +
+                    '<div class="kira-search-item-left">' +
+                        '<div class="kira-search-shimmer" style="width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0;"></div>' +
+                        '<div class="kira-search-shimmer" style="height: 14px; width: ' + (45 + (i % 3) * 18) + '%; border-radius: 4px;"></div>' +
+                    '</div>' +
+                    '<div class="kira-search-item-right">' +
+                        '<div class="kira-search-shimmer" style="height: 18px; width: 55px; border-radius: 4px;"></div>' +
+                        '<div class="kira-search-shimmer" style="height: 18px; width: 45px; border-radius: 10px;"></div>' +
+                        '<div class="kira-search-shimmer" style="height: 18px; width: 32px; border-radius: 4px;"></div>' +
+                    '</div>' +
+                '</div>');
+                $list.append($shimmer);
+            }
+        }
+
+        function fetchSearchResults(query) {
+            renderShimmerSkeleton();
+            $.ajax({
+                url: '@Url.Action("QuickSearch", "Search", new { area = "" })',
+                type: 'GET',
+                data: { term: query },
+                dataType: 'json',
+                success: function (res) {
+                    if (res && res.success) {
+                        renderResults(res.tickets, res.isRecent);
+                    } else {
+                        var msg = (res && res.message) ? res.message : 'No matching tickets found';
+                        $('#globalTicketResultsList').html('<div class="kira-search-empty">' + msg + '</div>');
+                    }
+                },
+                error: function () {
+                    $('#globalTicketResultsList').html('<div class="kira-search-empty">Unable to search tickets</div>');
+                }
+            });
+        }
+
+        // Keyboard Shortcut Ctrl+K / Cmd+K listener & Esc listener
+        $(document).on('keydown', function (e) {
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+                e.preventDefault();
+                openGlobalSearchModal();
+                return;
+            }
+
+            if ($('#globalSearchModalOverlay').is(':visible')) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeGlobalSearchModal();
+                    return;
+                }
+
+                var $items = $('#globalSearchResultsContainer .kira-search-item');
+                var $active = $items.filter('.active');
+                var currentIndex = $items.index($active);
+
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if ($items.length) {
+                        var nextIndex = (currentIndex + 1) % $items.length;
+                        $items.removeClass('active');
+                        $items.eq(nextIndex).addClass('active');
+                        $items.eq(nextIndex)[0].scrollIntoView({ block: 'nearest' });
+                    }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if ($items.length) {
+                        var prevIndex = (currentIndex - 1 + $items.length) % $items.length;
+                        $items.removeClass('active');
+                        $items.eq(prevIndex).addClass('active');
+                        $items.eq(prevIndex)[0].scrollIntoView({ block: 'nearest' });
+                    }
+                } else if (e.key === 'Enter') {
+                    if ($active.length) {
+                        e.preventDefault();
+                        $active[0].click();
+                    }
+                }
+            }
+        });
+
+        // Search Input Live Query with 150ms debounce
+        $(document).on('input', '#globalSearchInput', function () {
+            var val = $(this).val();
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(function () {
+                fetchSearchResults(val);
+            }, 150);
+        });
+
+        // Overlay backdrop click to close
+        $(document).on('click', '#globalSearchModalOverlay', function (e) {
+            if (e.target === this) {
+                closeGlobalSearchModal();
+            }
+        });
+
+        // Trigger on any element with data-action="search" or class "trigger-global-search"
+        $(document).on('click', '.trigger-global-search, [data-action="search"]', function (e) {
+            e.preventDefault();
+            openGlobalSearchModal();
+        });
+    })();
+</script>

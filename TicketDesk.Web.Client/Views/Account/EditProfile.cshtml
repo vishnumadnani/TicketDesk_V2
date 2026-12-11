@@ -1,0 +1,277 @@
+@using TicketDesk.Localization.Views.Account
+@model TicketDesk.Web.Client.Models.AccountProfileViewModel
+@{
+    ViewBag.Title = "Edit Profile";
+}
+
+@section styles {
+    <style>
+        /* Container & Page Layout matching KIRA Theme */
+        .edit-profile-wrapper {
+            width: 100%;
+            padding: 16px 0 24px 0;
+            box-sizing: border-box;
+            font-family: inherit;
+        }
+
+        /* Topbar: Breadcrumbs + Save Action */
+        .profile-topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .page-breadcrumb {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #475467;
+            font-weight: 500;
+        }
+
+        .page-breadcrumb svg {
+            display: inline-block;
+            flex-shrink: 0;
+        }
+
+        .page-breadcrumb a {
+            color: #475467;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: color 0.15s ease;
+        }
+
+        .page-breadcrumb a:hover {
+            color: var(--theme-color, #3B7DFD);
+        }
+
+        .page-breadcrumb .bc-sep {
+            color: #98A2B3;
+            font-size: 15px;
+        }
+
+        .page-breadcrumb .bc-current {
+            background-color: rgba(59, 125, 253, 0.06);
+            color: var(--theme-color, #3B7DFD);
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 6px;
+        }
+
+        .btn-save-profile {
+            background-color: var(--theme-color, #3B7DFD);
+            color: var(--white);
+            border: 1px solid var(--theme-color, #3B7DFD);
+            border-radius: 8px;
+            height: 38px;
+            padding: 0 18px;
+            font-size: 13.5px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.15s ease-in-out;
+            outline: none;
+        }
+
+        .btn-save-profile svg {
+            display: inline-block;
+        }
+
+        .btn-save-profile:hover {
+            background-color: var(--theme-color);
+            border-color: var(--theme-color);
+            color: var(--white);
+        }
+
+        /* Profile Main Card */
+        .profile-main-card {
+            background: var(--white);
+            border: 1px solid #EAECF0;
+            border-radius: 16px;
+            box-shadow: 0 1px 3px rgba(16, 24, 40, 0.05);
+            padding: 28px 32px 36px 32px;
+            box-sizing: border-box;
+            width: 100%;
+        }
+
+        /* Form Fields Layout - Stacked Vertically (40% width) */
+        .profile-form-grid {
+            display: flex;
+            flex-direction: column;
+            row-gap: 20px;
+            width: 40%;
+        }
+
+        .profile-field-item {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+        }
+
+        .profile-field-label {
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #344054;
+            margin-bottom: 6px;
+        }
+
+        /* Form Inputs */
+        .profile-main-card input.profile-form-control,
+        .profile-main-card .profile-form-control {
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 100% !important;
+            height: 42px !important;
+            min-height: 42px !important;
+            max-height: 42px !important;
+            background-color: var(--white) !important;
+            background: var(--white) !important;
+            border: 1px solid var(--border-color) !important;
+            border-radius: 8px !important;
+            padding: 0 14px !important;
+            font-size: 14px !important;
+            color: #101828 !important;
+            outline: none !important;
+            box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05) !important;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+            box-sizing: border-box !important;
+            font-family: inherit !important;
+            display: block !important;
+        }
+
+        .profile-main-card input.profile-form-control:focus,
+        .profile-main-card .profile-form-control:focus {
+            border-color: #3B7DFD !important;
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12) !important;
+            background-color: var(--white) !important;
+        }
+
+        .profile-main-card input.profile-form-control::placeholder,
+        .profile-main-card .profile-form-control::placeholder {
+            color: #98A2B3 !important;
+            opacity: 1 !important;
+        }
+
+        /* Success & Validation Alerts */
+        .profile-status-alert {
+            background-color: #ECFDF3;
+            border: 1px solid #ABEFC6;
+            color: #067647;
+            border-radius: 8px;
+            padding: 12px 16px;
+            font-size: 13.5px;
+            font-weight: 500;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .validation-summary-errors {
+            background-color: #FEF3F2;
+            border: 1px solid #FECDCA;
+            border-radius: 8px;
+            padding: 12px 16px;
+            color: #D92D20;
+            font-size: 13.5px;
+            margin-bottom: 20px;
+        }
+
+        .validation-summary-errors ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+
+        @@media (max-width: 860px) {
+            .profile-main-card {
+                padding: 20px 16px;
+            }
+        }
+    </style>
+}
+
+<main class="edit-profile-wrapper">
+    @using (Html.BeginForm("EditProfile", "Account", FormMethod.Post, new { id = "editProfileForm", autocomplete = "off" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.HiddenFor(m => m.DisplayName)
+
+        <!-- Topbar: Breadcrumbs + Save Profile Action -->
+        <div class="profile-topbar">
+            <div class="page-breadcrumb">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                    <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+                <span class="bc-sep">&rsaquo;</span>
+                <span>Settings</span>
+                <span class="bc-sep">&rsaquo;</span>
+                <span class="bc-current">Edit Profile</span>
+            </div>
+
+            <button type="submit" class="btn-save-profile" id="btnSaveProfile">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                    <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                    <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                Save Changes
+            </button>
+        </div>
+
+        if (!string.IsNullOrEmpty(ViewBag.StatusMessage as string))
+        {
+            <div class="profile-status-alert">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M16.6666 5L7.49992 14.1667L3.33325 10" stroke="#067647" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>@ViewBag.StatusMessage</span>
+            </div>
+        }
+
+        if (!ViewData.ModelState.IsValid)
+        {
+            @Html.ValidationSummary(false, "", new { @class = "validation-summary-errors" })
+        }
+
+        <!-- Main Card -->
+        <div class="profile-main-card">
+            <!-- Form Fields Grid - Stacked Vertically -->
+            <div class="profile-form-grid">
+                <!-- User Name -->
+                <div class="profile-field-item">
+                    <label class="profile-field-label" for="UserName">User Name</label>
+                    @Html.TextBoxFor(m => m.UserName, new { @class = "profile-form-control", placeholder = "User Name", id = "UserName" })
+                    @Html.ValidationMessageFor(m => m.UserName, "", new { @class = "text-danger" })
+                </div>
+
+                <!-- Email -->
+                <div class="profile-field-item">
+                    <label class="profile-field-label" for="Email">Email</label>
+                    @Html.TextBoxFor(m => m.Email, new { @class = "profile-form-control", placeholder = "email@example.com", id = "Email" })
+                    @Html.ValidationMessageFor(m => m.Email, "", new { @class = "text-danger" })
+                </div>
+
+                <!-- Mobile Number -->
+                <div class="profile-field-item">
+                    <label class="profile-field-label" for="PhoneNumber">Mobile Number</label>
+                    @Html.TextBoxFor(m => m.PhoneNumber, new { @class = "profile-form-control", placeholder = "Mobile Number", id = "PhoneNumber" })
+                    @Html.ValidationMessageFor(m => m.PhoneNumber, "", new { @class = "text-danger" })
+                </div>
+            </div>
+        </div>
+    }
+</main>

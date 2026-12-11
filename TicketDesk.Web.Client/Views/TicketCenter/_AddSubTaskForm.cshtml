@@ -1,0 +1,71 @@
+﻿@using TicketDesk.Localization.Views.Ticket
+@using TicketDesk.Domain.Model
+@model Ticket
+
+@{ Guid tempIdValue = ViewBag.TempId != null ? (Guid)ViewBag.TempId : Guid.NewGuid(); }
+
+@using (Html.BeginForm("SubTicket", "TicketCenter", FormMethod.Post, new { id = "frmAddSubTask", @class = "form-horizontal" }))
+{
+  @Html.AntiForgeryToken()
+  @Html.HiddenFor(m => m.ParentTicketId)
+  @Html.HiddenFor(m => m.ProjectId)
+  @Html.HiddenFor(m => m.IsHtml)
+  @Html.Hidden("tempId", tempIdValue)
+
+  <div class="form-group">
+    @Html.LabelFor(m => m.Title, new { @class = "col-sm-2 control-label" })
+    <div class="col-sm-9">
+      @Html.TextBoxFor(m => m.Title, new { @class = "form-control", placeholder = "Enter Title" })
+    </div>
+  </div>
+
+  <div class="form-group">
+    @Html.LabelFor(m => m.TicketType, new { @class = "col-sm-2 control-label" })
+    <div class="col-sm-4">
+      @Html.DropDownListFor(m => m.TicketType, Model.GetTicketTypeList(), new { @class = "form-control" })
+    </div>
+    @Html.LabelFor(m => m.Category, new { @class = "col-sm-2 control-label" })
+    <div class="col-sm-3">
+      @Html.DropDownListFor(m => m.Category, Model.GetCategoryList(), new { @class = "form-control" })
+    </div>
+  </div>
+
+  <div class="form-group">
+    @Html.LabelFor(m => m.Priority, new { @class = "col-sm-2 control-label" })
+    <div class="col-sm-4">
+      @Html.DropDownListFor(m => m.Priority, Model.GetPriorityList(), new { @class = "form-control" })
+    </div>
+    @Html.LabelFor(m => m.AssignedTo, new { @class = "col-sm-2 control-label" })
+    <div class="col-sm-3">
+      @Html.DropDownListFor(m => m.AssignedTo, Model.GetAssignedToList(), "-- Select User --", new { @class = "form-control" })
+    </div>
+  </div>
+
+  <div class="form-group">
+    @Html.LabelFor(model => model.DueDate, new { @class = "col-md-2 col-sm-2 control-label" })
+    <div class="col-md-3 col-sm-3">
+      @Html.TextBoxFor(model => model.DueDateAsString, new { @class = "form-control input-sm", type = "date" })
+    </div>
+    @Html.LabelFor(model => model.TargetDate, new { @class = "col-md-2 col-sm-2 control-label" })
+    <div class="col-md-3 col-sm-3">
+      @Html.TextBoxFor(model => model.TargetDateAsString, new { @class = "form-control input-sm", type = "date" })
+    </div>
+  </div>
+
+  if (Model.AllowSetOwner())
+  {
+    <div class="form-group">
+      @Html.LabelFor(m => m.Owner, new { @class = "col-sm-2 control-label" })
+      <div class="col-sm-4">
+        @Html.DropDownListFor(m => m.Owner, Model.GetOwnersList(), new { @class = "form-control" })
+      </div>
+    </div>
+  }
+
+  <div class="form-group">
+    <label class="col-sm-2 control-label">Comment</label>
+    <div class="col-sm-9">
+      @Html.TextAreaFor(m => m.Details, 8, 60, new { @class = "form-control" })
+    </div>
+  </div>
+}

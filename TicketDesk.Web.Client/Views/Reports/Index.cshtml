@@ -1,0 +1,27 @@
+@using TicketDesk.Web.Client.Models
+@model TicketCenterListViewModel
+
+@{ ViewBag.Title = "Reports"; }
+
+@section title { Reports }
+
+<div id="ticketList">
+  @Html.Partial("_ReportsList", Model)
+</div>
+
+@section scripts {
+  @Scripts.Render("~/bundles/ticketcenter")
+  @Styles.Render("~/content/select2")
+  @Scripts.Render("~/bundles/select2")
+  @Scripts.Render("~/bundles/select2_locale_" + CultureHelper.GetCurrentCulture())
+
+  <script type="text/javascript">
+    $(document).ready(function () {
+      $.ajaxSetup({ cache: false });
+      if (typeof ticketCenter !== 'undefined' && ticketCenter.filters) {
+        ticketCenter.filters.setupFilterForm();
+        ticketCenter.makeClicky();
+      }
+    });
+  </script>
+}

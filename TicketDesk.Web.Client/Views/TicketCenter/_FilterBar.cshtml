@@ -1,0 +1,2163 @@
+@*
+    TicketDesk - Attribution notice
+    Contributor(s):
+
+         Stephen Redd (https://github.com/stephenredd)
+
+    This file is distributed under the terms of the Microsoft Public
+    License (Ms-PL). See http://opensource.org/licenses/MS-PL
+    for the complete terms of use.
+
+    For any distribution that contains code from this file, this notice of
+    attribution must remain intact, and a copy of the license must be
+    provided to the recipient.
+*@
+@using TicketDesk.Localization.Views.TicketCenter
+@using TicketDesk.Web.Client.Models
+@using TicketDesk.Web.Identity
+@using Microsoft.AspNet.Identity
+@model TicketDesk.Web.Client.Models.TicketCenterListViewModel
+@{
+    var ajaxFilterOptions = new AjaxOptions { UpdateTargetId = "ticketList", OnBegin = "ticketCenter.filters.beginChangeFilter", OnSuccess = "ticketCenter.completeChangeList", OnFailure = "ticketCenter.completeChangeList" };
+    var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+    var currentUserId = User.Identity.IsAuthenticated ? User.Identity.GetUserId() : null;
+    bool canCreateTicket = currentUserId != null && tdAccountManager.HasPermission(currentUserId, "ticket", "new", true);
+    bool canSearch = currentUserId != null && (User.IsInRole("TdAdministrators") || User.IsInRole("Admin") || tdAccountManager.HasPermission(currentUserId, "search", "Index", true) || tdAccountManager.HasPermission(currentUserId, "search", "index", true));
+}
+
+@section scripts
+{
+    @Styles.Render("~/content/select2")
+    @Scripts.Render("~/bundles/select2")
+    @Scripts.Render("~/bundles/select2_locale_" + CultureHelper.GetCurrentCulture())
+  
+
+    <script type="text/javascript">
+
+        (function () {
+            window.applicationSettings.activate(null);
+        })();
+    </script>
+}
+
+@* @Scripts.Render("~/bundles/select2_locale_" + CultureHelper.GetCurrentCulture())*@
+
+<link href="~/Content/css/select2-bootstrap.css" rel="stylesheet" />
+<style>
+    .filter-bar-container {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 10px;
+        width: 100%;
+        margin-bottom: 15px;
+    }
+
+    .page-breadcrumb {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        color: #64748b;
+        margin-right: 4px;
+        white-space: nowrap;
+    }
+    .page-breadcrumb a {
+        color: #475467;
+        text-decoration: none;
+        font-weight: 500;
+    }
+    .page-breadcrumb a:hover {
+        color: #3B7DFD;
+    }
+    
+        .page-breadcrumb .bc-current {
+            background: rgba(59, 125, 253, 0.06);
+            color: var(--theme-color);
+            font-size: 14px;
+            font-weight: 600;
+            padding: 5px 9px;
+            border-radius: 6px;
+        }
+
+    .filter-item-group {
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .filter-multiselect-btn,
+    .filter-multiselect-btn:active,
+    .filter-multiselect-btn:focus,
+    .filter-multiselect-btn.active,
+    .open > .filter-multiselect-btn,
+    .open > .filter-multiselect-btn:hover,
+    .open > .filter-multiselect-btn:focus,
+    .open > .filter-multiselect-btn:active,
+    .filter-multiselect-container.open .filter-multiselect-btn,
+    .top-project-dropdown-wrapper.open #topProjectDropdownBtn,
+    #topProjectDropdownBtn:active,
+    #topProjectDropdownBtn:focus,
+    #btn_DateRange:active,
+    #btn_DateRange:focus {
+        height: 36px !important;
+        box-sizing: border-box !important;
+        padding: 0 12px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        line-height: normal !important;
+        margin: 0 !important;
+        background-color: #ffffff !important;
+        background: #ffffff !important;
+        color: #1e293b !important;
+        border: 1px solid var(--border-color) !important;
+        border-color: var(--border-color) !important;
+        border-radius: 8px !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+        outline: none !important;
+    }
+    .filter-multiselect-btn:hover,
+    .filter-multiselect-container.open .filter-multiselect-btn:hover,
+    .top-project-dropdown-wrapper.open #topProjectDropdownBtn:hover,
+    #topProjectDropdownBtn:hover,
+    #btn_DateRange:hover {
+        background-color: #f8fafc !important;
+        background: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+    .filter-multiselect-btn .fa-angle-down,
+    .top-project-dropdown-wrapper .fa-angle-down {
+        transition: transform 0.2s ease;
+        display: inline-block;
+    }
+    .filter-multiselect-container.open .filter-multiselect-btn .fa-angle-down,
+    .top-project-dropdown-wrapper.open #topProjectDropdownBtn .fa-angle-down {
+        transform: rotate(180deg);
+    }
+
+    .filter-right-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-left: auto;
+    }
+
+    /* Themed Running Task Checkbox Filter */
+    .filter-running-task-item {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 6px !important;
+        padding: 0 12px !important;
+        height: 36px !important;
+        box-sizing: border-box !important;
+        border: 1px solid var(--border-color) !important;
+        border-color: var(--border-color) !important;
+        border-radius: 8px !important;
+        background-color: #ffffff !important;
+        background: #ffffff !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+        cursor: pointer !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        margin: 0 !important;
+        line-height: normal !important;
+        white-space: nowrap !important;
+        vertical-align: middle !important;
+        transition: all 0.15s ease-in-out !important;
+    }
+    .filter-running-task-item:hover {
+        background-color: #f8fafc !important;
+        background: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+    }
+    .filter-running-task-item:hover label,
+    .filter-running-task-item:hover span {
+        color: #0f172a !important;
+    }
+    .filter-running-task-item:has(input:checked) {
+        background-color: #ffffff !important;
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+    }
+    .filter-running-task-item input[type="checkbox"] {
+        appearance: none;
+        -webkit-appearance: none;
+        width: 16px;
+        height: 16px;
+        border: 1.5px solid #94A3B8;
+        border-radius: 4px;
+        outline: none;
+        cursor: pointer;
+        background-color: #ffffff;
+        display: inline-grid;
+        place-content: center;
+        margin: 0;
+        padding: 0;
+        flex-shrink: 0;
+        vertical-align: middle;
+        transition: all 0.12s ease-in-out;
+    }
+    .filter-running-task-item input[type="checkbox"]:hover {
+        border-color: #64748b;
+    }
+    .filter-running-task-item input[type="checkbox"]:checked {
+        background-color: #3B7DFD;
+        border-color: #3B7DFD;
+    }
+    .filter-running-task-item input[type="checkbox"]:checked::before {
+        content: "";
+        width: 8.5px;
+        height: 4.5px;
+        border-left: 2px solid #ffffff;
+        border-bottom: 2px solid #ffffff;
+        border-radius: 1px;
+        transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+    .filter-running-task-item label,
+    .filter-running-task-item span {
+        margin: 0;
+        font-weight: 500;
+        font-size: 13px;
+        color: #1e293b;
+        cursor: pointer;
+        white-space: nowrap;
+        line-height: normal;
+        vertical-align: middle;
+        transition: color 0.12s;
+    }
+    .filter-running-task-item:has(input:checked) label,
+    .filter-running-task-item:has(input:checked) span {
+        color: #0f172a !important;
+        font-weight: 500 !important;
+    }
+
+
+    .filter-actions-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+
+    .btn-icon-square {
+        width: 36px;
+        height: 36px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748b;
+        cursor: pointer;
+        padding: 0;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+        transition: all 0.15s ease-in-out;
+    }
+    .btn-icon-square:hover {
+        background-color: #f8fafc;
+        border-color: #cbd5e1;
+        color: #3B7DFD;
+    }
+
+    .ticket-search-box {
+        display: inline-flex;
+        align-items: center;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+        transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+        overflow: hidden;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        box-sizing: border-box;
+        cursor: pointer;
+        position: relative;
+    }
+    .ticket-search-box:hover {
+        background-color: #f8fafc;
+        border-color: #cbd5e1;
+    }
+    .ticket-search-box .search-icon-btn {
+        width: 34px;
+        height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: #64748b;
+        background: transparent;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        outline: none;
+        transition: color 0.15s ease;
+    }
+    .ticket-search-box:hover .search-icon-btn,
+    .ticket-search-box.open .search-icon-btn {
+        color: #3B7DFD;
+    }
+    .ticket-search-box input {
+        width: 0;
+        opacity: 0;
+        border: none !important;
+        outline: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        font-size: 13px !important;
+        color: #0f172a !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease;
+        pointer-events: none;
+    }
+    .ticket-search-box input::placeholder {
+        color: #94a3b8;
+        font-size: 12.5px;
+    }
+    .ticket-search-box .search-clear-btn {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border: none;
+        background: transparent;
+        color: #94a3b8;
+        cursor: pointer;
+        padding: 0;
+        border-radius: 50%;
+        margin-right: 6px;
+        flex-shrink: 0;
+        transition: all 0.12s ease;
+    }
+    .ticket-search-box .search-clear-btn:hover {
+        color: #64748b;
+        background-color: #f1f5f9;
+    }
+    .ticket-search-box.open {
+        width: 190px;
+        border-color: #cbd5e1;
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+        cursor: default;
+    }
+    .ticket-search-box.open input {
+        width: 100%;
+        opacity: 1;
+        pointer-events: auto;
+        padding: 0 4px !important;
+    }
+    .ticket-search-box.open .search-clear-btn {
+        display: inline-flex;
+    }
+
+    .btn-new-ticket {
+        background: var(--theme-color);
+        color: #ffffff !important;
+        font-size: 13px;
+        font-weight: 600;
+        border-radius: 8px;
+        height: 36px;
+        padding: 0 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none !important;
+        box-shadow: 0 2px 4px rgba(79, 70, 229, 0.25);
+        transition: all 0.2s ease-in-out;
+        white-space: nowrap;
+    }
+    .btn-new-ticket svg {
+        transition: all 0.2s ease-in-out;
+    }
+    
+    .btn-new-ticket:hover {
+        background-color: var(--white);
+        color: var(--theme-color) !important;
+    }
+    .btn-new-ticket:hover svg,
+    .btn-new-ticket:hover svg line {
+        stroke: var(--theme-color) !important;
+    }
+
+    .top-project-dropdown-wrapper {
+        position: relative;
+        display: inline-block;
+    }
+    .top-project-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        min-width: 220px;
+        max-width: 280px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+        z-index: 1060;
+        padding: 10px;
+    }
+    .top-proj-items-scroll::-webkit-scrollbar {
+        width: 6px;
+    }
+    .top-proj-items-scroll::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    .top-proj-items-scroll::-webkit-scrollbar-thumb {
+        background-color: #94a3b8;
+        border-radius: 6px;
+    }
+    .top-proj-items-scroll::-webkit-scrollbar-thumb:hover {
+        background-color: #64748b;
+    }
+    .top-project-dropdown-wrapper.open > .top-project-menu {
+        display: block !important;
+        visibility: visible !important;
+    }
+    .top-project-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 10px;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: #475569;
+        border-radius: 8px;
+        margin-bottom: 2px;
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+        transition: all 0.12s ease-in-out;
+    }
+    .top-project-item:hover,
+    .top-project-item.item-keyboard-focused {
+        background-color: #f8fafc !important;
+        color: #0f172a;
+    }
+    .top-project-item:has(input:checked) {
+        background-color: #f1f0ff;
+    }
+    .top-project-item:has(input:checked):hover {
+        background-color: #eae7fe;
+    }
+    .top-project-item input[type="checkbox"] {
+        appearance: none;
+        -webkit-appearance: none;
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid #94A3B8;
+        border-radius: 5px;
+        outline: none;
+        cursor: pointer;
+        background-color: #ffffff;
+        display: inline-grid;
+        place-content: center;
+        margin: 0;
+        flex-shrink: 0;
+        transition: all 0.12s ease-in-out;
+    }
+    .top-project-item input[type="checkbox"]:hover {
+        border-color: #64748b;
+    }
+    .top-project-item input[type="checkbox"]:checked {
+        background-color: #3B7DFD;
+        border-color: #3B7DFD;
+    }
+    .top-project-item input[type="checkbox"]:checked::before {
+        content: "";
+        width: 10px;
+        height: 5.5px;
+        border-left: 2.2px solid #ffffff;
+        border-bottom: 2.2px solid #ffffff;
+        border-radius: 1px;
+        transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+    .top-project-item label {
+        margin: 0;
+        font-weight: 500;
+        cursor: pointer;
+        font-size: 13.5px;
+        color: #475569;
+        width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.3;
+        transition: color 0.12s, font-weight 0.12s;
+    }
+    .top-project-item:has(input:checked) label {
+        color: #3B7DFD !important;
+        font-weight: 600 !important;
+    }
+
+    .btn-export {
+        color: #ffffff !important;
+        background-color: #8b83ba !important;
+        border: 1px solid #776ea7 !important;
+        box-shadow: 0 2px 4px rgba(139, 131, 186, 0.25) !important;
+        font-weight: 700 !important;
+        font-size: 13px !important;
+        padding: 5px 16px !important;
+        border-radius: 6px !important;
+        transition: all 0.2s ease-in-out !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+    }
+
+    .btn-export:hover,
+    .btn-export:focus {
+        color: #ffffff !important;
+        background-color: #776ea7 !important;
+        border-color: #665d95 !important;
+        box-shadow: 0 4px 8px rgba(139, 131, 186, 0.35) !important;
+    }
+
+    .view-mode-toggles {
+        display: inline-flex;
+        align-items: center;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 3px;
+        gap: 3px;
+    }
+    .btn-view-toggle {
+        border: none;
+        background: transparent;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border-radius: 6px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #0f172a;
+        transition: all 0.15s ease;
+    }
+    .btn-view-toggle svg {
+        display: block;
+    }
+    .btn-view-toggle svg path {
+        stroke: currentColor;
+    }
+    .btn-view-toggle.active {
+        background: var(--theme-color) !important;
+        color: #ffffff !important;
+    }
+    .btn-view-toggle:not(.active):hover {
+        background: #f8fafc;
+    }
+
+    .ticket-tabs-card {
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        padding: 4px 12px 0 12px;
+        margin-bottom: 16px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+        overflow: visible !important;
+        position: relative;
+    }
+    .ticket-status-tabs-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0;
+        overflow: visible !important;
+    }
+    .ticket-status-tab {
+        padding: 10px 12px;
+        font-size: 14PX;
+        font-weight: 400;
+        color: #475569;
+        text-decoration: none !important;
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+        transition: all 0.15s ease;
+        border-bottom: 2px solid transparent;
+    }
+    .ticket-status-tab:hover {
+        color: #1e293b;
+    }
+    .ticket-status-tab.active {
+        color: #3b82f6;
+        font-weight: 600;
+        border-bottom: 2px solid #3b82f6;
+    }
+    .tab-count-pill {
+        font-size: 12px;
+        font-weight: 500;
+        padding: 4px 7px;
+        border-radius: 12px;
+        min-width: 22px;
+        text-align: center;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .tab-count-active {
+        background: #3b82f6;
+        color: #ffffff;
+    }
+    .tab-count-muted {
+        background: var(--border-color);
+        color: #274B8F;
+    }
+
+    .btn-export-excel {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 0 12px;
+        height: 36px;
+        line-height: 34px;
+        box-sizing: border-box;
+        font-size: 13px;
+        font-weight: 500;
+        color: #475569;
+        cursor: pointer;
+        text-decoration: none !important;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+        transition: all 0.15s ease-in-out;
+    }
+    .btn-export-excel:hover {
+        background-color: #f8fafc;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    /* Columns Customizer Button & Menu */
+    .btn-columns-customize {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #ffffff;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 0 12px;
+        height: 36px;
+        line-height: 34px;
+        box-sizing: border-box;
+        font-size: 13px;
+        font-weight: 500;
+        color: #475569;
+        cursor: pointer;
+        text-decoration: none !important;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+        transition: all 0.15s ease-in-out;
+    }
+    .btn-columns-customize:hover,
+    .btn-columns-customize:focus,
+    .custom-columns-dropdown-wrapper.open .btn-columns-customize {
+        background-color: #f8fafc;
+        border-color: #cbd5e1;
+        color: #0f172a;
+        outline: none;
+    }
+    .custom-columns-dropdown-wrapper.open .btn-columns-customize .fa-angle-down {
+        transform: rotate(180deg);
+    }
+    .btn-columns-customize .fa-angle-down {
+        transition: transform 0.2s ease;
+        display: inline-block;
+    }
+    .custom-columns-menu {
+        display: none;
+        position: absolute !important;
+        top: calc(100% + 4px) !important;
+        right: 0 !important;
+        left: auto !important;
+        min-width: 240px !important;
+        max-width: 290px !important;
+        padding: 8px 10px !important;
+        border-radius: 14px !important;
+        box-shadow: 0px 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+        border: 1px solid rgba(0, 0, 0, 0.08) !important;
+        background-color: #ffffff !important;
+        z-index: 1060 !important;
+    }
+    .custom-columns-dropdown-wrapper.open .custom-columns-menu {
+        display: block !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+    }
+    .custom-columns-menu .checkbox-item {
+        padding: 7px 10px;
+        border-radius: 8px;
+        margin-bottom: 2px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+        transition: all 0.12s ease-in-out;
+    }
+    .custom-columns-menu .checkbox-item:hover,
+    .custom-columns-menu .checkbox-item.item-keyboard-focused {
+        background-color: #f8fafc !important;
+    }
+    .custom-columns-menu .checkbox-item:has(input:checked) {
+        background-color: #f1f0ff;
+    }
+    .custom-columns-menu .checkbox-item:has(input:checked):hover {
+        background-color: #eae7fe;
+    }
+    .custom-columns-menu input[type="checkbox"] {
+        appearance: none;
+        -webkit-appearance: none;
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid #94A3B8;
+        border-radius: 5px;
+        outline: none;
+        cursor: pointer;
+        background-color: #ffffff;
+        display: inline-grid;
+        place-content: center;
+        margin: 0;
+        flex-shrink: 0;
+        transition: all 0.12s ease-in-out;
+    }
+    .custom-columns-menu input[type="checkbox"]:hover {
+        border-color: #64748b;
+    }
+    .custom-columns-menu input[type="checkbox"]:checked {
+        background-color: #3B7DFD;
+        border-color: #3B7DFD;
+    }
+    .custom-columns-menu input[type="checkbox"]:checked::before {
+        content: "";
+        width: 10px;
+        height: 5.5px;
+        border-left: 2.2px solid #ffffff;
+        border-bottom: 2.2px solid #ffffff;
+        border-radius: 1px;
+        transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+    .custom-columns-menu label {
+        margin: 0;
+        font-weight: 500;
+        cursor: pointer;
+        font-size: 14px;
+        color: #475569;
+        width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.3;
+        transition: color 0.12s, font-weight 0.12s;
+        flex: 1;
+    }
+    .custom-columns-menu .checkbox-item:has(input:checked) label {
+        color: #3B7DFD !important;
+        font-weight: 600 !important;
+    }
+    .custom-columns-menu .checkbox-item.locked {
+        opacity: 0.65;
+        cursor: not-allowed;
+    }
+    .custom-columns-menu .checkbox-item.locked input,
+    .custom-columns-menu .checkbox-item.locked label {
+        cursor: not-allowed;
+    }
+    .custom-columns-divider {
+        margin: 6px 0;
+        border-top: 1px solid #f1f5f9;
+    }
+
+    #container_DateRange .filter-multiselect-menu {
+        min-width: 180px !important;
+        max-width: 210px !important;
+        padding: 8px 6px !important;
+        border-radius: 14px !important;
+        border: 1px solid rgba(0, 0, 0, 0.08) !important;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+        background: #ffffff !important;
+    }
+
+    .date-range-picker-menu {
+        min-width: 320px !important;
+        padding: 14px !important;
+        border-radius: 14px !important;
+        border: 1px solid rgba(0, 0, 0, 0.08) !important;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04) !important;
+        background: #ffffff !important;
+    }
+    .btn-preset-range {
+        background: #F8FAFC !important;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 8px !important;
+        padding: 7px 10px !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        color: #475569 !important;
+        text-align: center !important;
+        cursor: pointer !important;
+        transition: all 0.15s ease !important;
+        outline: none !important;
+    }
+    .btn-preset-range:hover {
+        background: #EFF6FF !important;
+        border-color: #BFDBFE !important;
+        color: #1D4ED8 !important;
+    }
+    .btn-preset-range.active {
+        background: var(--theme-color, #3B7DFD) !important;
+        border-color: var(--theme-color, #3B7DFD) !important;
+        color: #ffffff !important;
+    }
+</style>
+
+<div class="collapse navbar-collapse" id="filterbar-collapse" style="padding: 0;">
+        @using (Html.BeginForm("FilterList", "TicketCenter", new { listName = Model.CurrentListSetting.ListName }, FormMethod.Post, new { id = "filterForm", role = "form" }))
+        {
+            <input type="hidden" id="filterPageSizeHidden" name="pageSize" value="@(Model.CurrentListSetting != null && Model.CurrentListSetting.ItemsPerPage > 0 ? Model.CurrentListSetting.ItemsPerPage : (Model.Tickets != null ? Model.Tickets.PageSize : 12))" />
+            <input type="hidden" id="filterIsTaskRunning" name="isTaskRunning" value="@(Model.IsTaskRunning ? "true" : "false")" />
+            <!-- Unified Top Toolbar: Breadcrumb + Filters + Project + Actions -->
+            <div class="filter-bar-container">
+                <!-- 1. Breadcrumb -->
+                <div class="page-breadcrumb">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                        <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                    <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+                    <span class="bc-sep">></span>
+                    <span class="bc-current">Tickets</span>
+                </div>
+
+                <!-- Right-aligned Filters & Actions Group -->
+                <div class="filter-right-group">
+                    @{
+                        bool isOpenTicketsList = Model.CurrentListSetting != null && string.Equals(Model.CurrentListSetting.ListName, "opentickets", StringComparison.OrdinalIgnoreCase);
+                    }
+                    @if (isOpenTicketsList)
+                    {
+                        <!-- Running Task Checkbox (Open Tickets tab only) -->
+                        <div class="filter-item-group">
+                            <label class="filter-running-task-item" for="chkRunningTaskOnly" title="Filter to show only Running Tasks">
+                                <input type="checkbox" id="chkRunningTaskOnly" @(Model.IsTaskRunning ? "checked=\"checked\"" : "") />
+                                <span>Running Task</span>
+                            </label>
+                        </div>
+                    }
+
+                    <!-- 2. Status Filter -->
+                    @if (Model.CurrentListSetting == null || (!Model.CurrentListSetting.ListName.Equals("historytickets", StringComparison.OrdinalIgnoreCase) && !Model.CurrentListSetting.ListName.Equals("holdtickets", StringComparison.OrdinalIgnoreCase) && !(Model.CurrentListSetting.DisabledFilterColumnNames != null && Model.CurrentListSetting.DisabledFilterColumnNames.Contains("TicketStatus"))))
+                    {
+                        <div class="filter-item-group">
+                            @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                                InputName = "TicketStatus",
+                                LabelText = "Status",
+                                Items = Model.FilterBar.TicketStatusSelectList,
+                                SelectedValues = Model.FilterBar.SelectedTicketStatuses,
+                                IsDisabled = false,
+                                AllOptionValue = "Any",
+                                AllOptionText = "All Status"
+                            })
+                        </div> 
+                    }
+
+                    <!-- 3. Priority Filter -->
+                    <div class="filter-item-group">
+                        @{
+                            var priorityList = new List<SelectListItem>
+                            {
+                                new SelectListItem { Value = "Any", Text = "All Priorities" },
+                                new SelectListItem { Value = "Low", Text = "Low" },
+                                new SelectListItem { Value = "Medium", Text = "Medium" },
+                                new SelectListItem { Value = "High", Text = "High" },
+                                new SelectListItem { Value = "Urgent", Text = "Urgent" }
+                            };
+                            var selectedPriorities = new List<string>();
+                            var pCol = Model.CurrentListSetting.FilterColumns.FirstOrDefault(fc => fc.ColumnName == "Priority");
+                            if (pCol != null && pCol.ColumnValue != null)
+                            {
+                                selectedPriorities = pCol.ColumnValue.ToString().Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToList();
+                            }
+                        }
+                        @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                            InputName = "Priority",
+                            LabelText = "Priority",
+                            Items = priorityList,
+                            SelectedValues = selectedPriorities,
+                            IsDisabled = false,
+                            AllOptionValue = "Any",
+                            AllOptionText = "All Priorities"
+                        })
+                    </div>
+
+                    <!-- 4. Category Filter -->
+                    <div class="filter-item-group">
+                        @{
+                            var categoryList = new List<SelectListItem>
+                            {
+                                new SelectListItem { Value = "ALL", Text = "All Category" }
+                            };
+                            categoryList.AddRange(Model.GetCategoryList());
+                        }
+                        @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                            InputName = "category",
+                            LabelText = "Category",
+                            Items = categoryList,
+                            SelectedValues = Model.FilterBar.SelectedCategories,
+                            IsDisabled = false,
+                            AllOptionValue = "ALL",
+                            AllOptionText = "All Category"
+                        })
+                    </div>
+
+                    <!-- 5. Owner Filter -->
+                    @if (Model.CurrentListSetting == null || !Model.CurrentListSetting.ListName.Equals("mytickets", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <div class="filter-item-group">
+                            @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                                InputName = "Owner",
+                                LabelText = "Owner",
+                                Items = Model.FilterBar.SubmittersSelectList,
+                                SelectedValues = Model.FilterBar.SelectedOwners,
+                                IsDisabled = false,
+                                AllOptionValue = "anyone",
+                                AllOptionText = "Anyone"
+                            })
+                        </div>
+                    }
+
+                    <!-- 6. Assign Filter -->
+                    @if (Model.CurrentListSetting == null || (!Model.CurrentListSetting.ListName.Equals("unassigned", StringComparison.OrdinalIgnoreCase) && !Model.CurrentListSetting.ListName.Equals("assignedToMe", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <div class="filter-item-group">
+                            @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                                InputName = "AssignedTo",
+                                LabelText = "Assign",
+                                Items = Model.FilterBar.AssignedToSelectList,
+                                SelectedValues = Model.FilterBar.SelectedAssignedTos,
+                                IsDisabled = false,
+                                AllOptionValue = "anyone",
+                                AllOptionText = "All Assign"
+                            })
+                        </div>
+                    }
+
+                    <!-- 7. Date Range Filter (Only visible if Live Tickets tab is selected) -->
+                    @if (Model.CurrentListSetting != null && Model.CurrentListSetting.ListName.Equals("livetickets", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var liveDateRangeFilter = Model.CurrentListSetting.FilterColumns != null ? Model.CurrentListSetting.FilterColumns.FirstOrDefault(fc => fc.ColumnName == "LiveDateRange") : null;
+                        var todayStr = DateTime.Today.ToString("yyyy-MM-dd");
+                        var defaultTodayRange = todayStr + " - " + todayStr;
+                        var liveDateRangeValue = (liveDateRangeFilter != null && liveDateRangeFilter.ColumnValue != null && !string.IsNullOrWhiteSpace(liveDateRangeFilter.ColumnValue.ToString())) 
+                            ? liveDateRangeFilter.ColumnValue.ToString() 
+                            : defaultTodayRange;
+
+                        <link rel="stylesheet" type="text/css" href="~/date-picker/css/date-picker.css" />
+                        <script type="text/javascript" src="~/date-picker/js/date-picker.js"></script>
+
+                        <div class="filter-item-group">
+                            <div id="dateInputWrapper" style="position: relative; min-width: 250px;">
+                                <input type="text" id="liveDateRange" name="liveDateRange" value="@liveDateRangeValue" class="date-input-field no-custom-datepicker" placeholder="Select date range..." readonly />
+                            </div>
+                        </div>
+                    }
+
+                    <!-- 8. Project Filter -->
+                    <div class="filter-item-group">
+                        <div class="top-project-dropdown-wrapper filter-multiselect-container" id="container_TopProject">
+                            <button class="btn btn-default filter-multiselect-btn" type="button" id="topProjectDropdownBtn">
+                                <span>
+                                    <span class="filter-prefix">Project: </span><span class="filter-val-text" id="topProjectSelectedVal">@(Model.SelectedProjectsTitle ?? "All Project")</span>
+                                </span>
+                                <i class="fa fa-angle-down" style="color: #64748b; font-size: 13px; margin-left: 4px; font-weight: 600;"></i>
+                            </button>
+                            <div class="top-project-menu">
+                                <div style="position: relative; margin-bottom: 8px;">
+                                    <i class="fa fa-search" style="position: absolute; left: 12px; top: 11px; color: #94a3b8; font-size: 13px; z-index: 10; pointer-events: none;"></i>
+                                    <input type="text" class="form-control input-sm txt-proj-search" placeholder="Search..." style="font-size: 13px; height: 34px; padding: 6px 12px 6px 32px !important; border-radius: 8px; border: 1px solid var(--border-color); color: #1e293b; width: 100%; box-shadow: none;" />
+                                </div>
+                                <div class="top-project-item checkbox-item" id="top_proj_item_all" style="margin-bottom: 4px;">
+                                    <input type="checkbox" class="chk-top-proj-all" id="chk_top_proj_all" @(Model.IsAllProjectsSelected ? "checked=\"checked\"" : "") />
+                                    <label for="chk_top_proj_all">All Project</label>
+                                </div>
+                                <div class="top-proj-items-scroll" style="max-height: 220px; overflow-y: auto; overflow-x: hidden; padding-right: 2px;">
+                                    @if (Model.AllowedProjects != null)
+                                    {
+                                        foreach (var proj in Model.AllowedProjects)
+                                        {
+                                            bool isChecked = Model.IsAllProjectsSelected || (Model.SelectedProjectIds != null && !Model.SelectedProjectIds.Contains(-1) && Model.SelectedProjectIds.Contains(proj.ProjectId));
+                                            var itemId = "chk_top_proj_" + proj.ProjectId;
+                                            <div class="top-project-item checkbox-item">
+                                                <input type="checkbox" class="chk-top-proj-item" id="@itemId" data-id="@proj.ProjectId" data-val="@proj.ProjectName" @(isChecked ? "checked=\"checked\"" : "") />
+                                                <label for="@itemId" style="margin: 0; font-weight: 500; cursor: pointer; color: #1e293b;">@proj.ProjectName</label>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 9. Right Actions: Reset, Search Box, New Ticket -->
+                    <div class="filter-actions-right">
+                        <!-- Reset Filters Button -->
+                        <button type="button" class="btn-icon-square" title="Reset Filters" onclick="resetAllFilters(); return false;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 14 14" fill="none">
+                                <path d="M3.5 6.49998C3.5 5.57173 3.86875 4.68149 4.52513 4.02511C5.1815 3.36873 6.07174 2.99998 7 2.99998C7.97846 3.00366 8.91762 3.38546 9.62111 4.06554L10.5 4.94443M8.55556 4.94443H10.5V2.99998M10.5 7.44444C10.5 8.3727 10.1313 9.26294 9.47487 9.91932C8.8185 10.5757 7.92826 10.9444 7 10.9444C6.02154 10.9408 5.08238 10.559 4.37889 9.87889L3.5 9M3.5 10.9444V9H5.44444" stroke="#475569" stroke-width="1.8" stroke-linecap="round"/>
+                            </svg>
+                        </button>
+
+                        <!-- Search Input Bar (Navigates to /search on Enter) -->
+                        @if (canSearch)
+                        {
+                            <div class="search-nav-box" onclick="$('#globalNavSearchInput').focus();" style="display: inline-flex; align-items: center; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0 10px 0 12px; height: 36px; width: 220px; box-sizing: border-box; transition: all 0.15s ease; cursor: text;">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-right: 8px; pointer-events: none;">
+                                    <circle cx="11" cy="11" r="8"></circle>
+                                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                                </svg>
+                                <input type="text" id="globalNavSearchInput" placeholder="Search tickets" value="@(Request.QueryString["term"] ?? "")" style="border: none !important; outline: none !important; background: transparent !important; box-shadow: none !important; -webkit-box-shadow: none !important; font-size: 13px !important; color: #0F172A !important; width: 100% !important; height: 100% !important; line-height: 36px !important; padding: 0 !important; margin: 0 !important; box-sizing: border-box !important;" autocomplete="off" />
+                            </div>
+                        }
+
+                        <!-- New Ticket Button -->
+                        @if (canCreateTicket)
+                        {
+                            <a href="@Url.Action("New", "Ticket", new { area = "" })" class="btn-new-ticket" onclick="openNewTicketModal(event); return false;">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                </svg>
+                                <span>New Ticket</span>
+                            </a>
+                        }
+
+                        <!-- View Mode Toggles in Top Action Bar -->
+                        <div class="view-mode-toggles" id="topViewModeToggles" style="display: none;">
+                            <button type="button" class="btn-view-toggle" id="btnViewCardsTop" title="Card View" onclick="switchTicketViewMode('cards')">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M3.89124 3.89124C5.28249 2.5 7.52166 2.5 12 2.5C16.4783 2.5 18.7175 2.5 20.1088 3.89124C21.5 5.28249 21.5 7.52166 21.5 12C21.5 16.4783 21.5 18.7175 20.1088 20.1088C18.7175 21.5 16.4783 21.5 12 21.5C7.52166 21.5 5.28249 21.5 3.89124 20.1088C2.5 18.7175 2.5 16.4783 2.5 12C2.5 7.52166 2.5 5.28249 3.89124 3.89124Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M12 2.5V21.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-view-toggle active" id="btnViewTableTop" title="Table View" onclick="switchTicketViewMode('table')">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="14" viewBox="0 0 17 14" fill="none">
+                                    <path d="M4.59863 1.00217L15.789 1.00217" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                    <path d="M1 1H1.00837" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M1 6.60025H1.00837" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M1 12.2005H1.00837" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M4.59863 6.60242L15.789 6.60242" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                    <path d="M4.59863 12.2026L15.789 12.2026" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <input type="submit" value="filter" id="filterSubmitButton" style="display: none;" />
+            </div>
+
+            <!-- Bottom Row: Status Tabs & View Toggles Card -->
+            <div class="ticket-tabs-card" id="ticketTabsCard">
+                <div class="ticket-status-tabs-row">
+                    @{
+                        var curListName = Model.CurrentListSetting != null ? Model.CurrentListSetting.ListName : "";
+                        bool isAllActive = (curListName == "all");
+                        var counts = Model.ListCounts ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        
+                        int allBadgeCount = isAllActive 
+                            ? Model.Tickets.TotalItemCount 
+                            : (counts.ContainsKey("all") ? counts["all"] : Model.Tickets.TotalItemCount);
+                    }
+
+                    <!-- Category Tabs -->
+                    <div id="ticketTabNav" style="display: flex; align-items: center; gap: 4px; overflow-x: auto;">
+                        <!-- 1st Tab: All -->
+                        <!-- <a href="@Url.Action("Index", "TicketCenter", new { listName = "all" })" class="ticket-status-tab @(isAllActive ? "active" : "")" data-listname="all">
+                            <span>All</span>
+                            <span class="tab-count-pill @(isAllActive ? "tab-count-active" : "tab-count-muted")">@allBadgeCount</span>
+                        </a> -->
+
+                        @if (Model.UserListSettings != null)
+                        {
+                            foreach (var list in Model.UserListSettings)
+                            {
+                                var isActive = (curListName == list.ListName);
+                                var activeClass = isActive ? "active" : "";
+                                int countVal = isActive 
+                                    ? Model.Tickets.TotalItemCount 
+                                    : (counts.ContainsKey(list.ListName) ? counts[list.ListName] : 0);
+
+                                <a href="@Url.Action("Index", "TicketCenter", new { listName = list.ListName })" class="ticket-status-tab @activeClass" data-listname="@list.ListName">
+                                    <span>@list.ListDisplayName</span>
+                                    <span class="tab-count-pill @(isActive ? "tab-count-active" : "tab-count-muted")">@countVal</span>
+                                </a>
+                            }
+                        }
+                    </div>
+
+                    <!-- Right Side: Columns Customizer + Export Excel Button + View Toggles -->
+                    <div style="display: inline-flex; margin-bottom: 4px; gap: 8px; margin-left: auto; flex-shrink: 0; align-items: center;">
+                        
+                        <!-- Columns Customizer Dropdown -->
+                        <div class="dropdown custom-columns-dropdown-wrapper" id="customColumnsDropdownWrapper" style="position: relative; display: inline-block;">
+                            <button type="button" class="btn-columns-customize" id="btnColumnsCustomize" title="Customize Table Columns">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7m0-18H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7m0-18v18"></path>
+                                </svg>
+                                <span>Columns</span>
+                                <i class="fa fa-angle-down" style="font-size: 11px; margin-left: 2px;"></i>
+                            </button>
+                            <div class="custom-columns-menu" id="customColumnsMenu">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; padding: 2px 4px 6px 4px; border-bottom: 1px solid #f1f5f9;">
+                                    <span style="font-size: 13px; font-weight: 700; color: #0f172a;">Customize Columns</span>
+                                    <button type="button" onclick="resetUserCustomColumns(event)" style="border: none; background: transparent; font-size: 12px; font-weight: 600; color: var(--theme-color, #3B7DFD); cursor: pointer; padding: 0;">Reset All</button>
+                                </div>
+                                <div style="position: relative; padding: 2px 0 6px 0;">
+                                    <i class="fa fa-search" style="position: absolute; left: 10px; top: 11px; color: #94a3b8; font-size: 13px; z-index: 10; pointer-events: none;"></i>
+                                    <input type="text" id="txtColumnsSearch" class="form-control input-sm" placeholder="Search..." style="font-size: 13px; height: 32px; padding: 4px 10px 4px 30px !important; border-radius: 6px; border: 1px solid var(--border-color); width: 100%; box-shadow: none;" />
+                                </div>
+                                <div class="checkbox-item" id="item_columns_select_all" style="margin-bottom: 4px;">
+                                    <input type="checkbox" id="chk_columns_select_all" />
+                                    <label for="chk_columns_select_all" style="font-weight: 600;">Select All</label>
+                                </div>
+                                <div class="custom-columns-divider"></div>
+                                <div id="customColumnsItemsList" style="max-height: 230px; overflow-y: auto; padding-right: 2px;">
+                                    <!-- Rendered dynamically by JavaScript -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <button type="button" class="btn-export-excel" id="btnExportExcel" title="Export tickets to Excel">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span>Export Excel</span>
+                        </button>
+
+                        <div class="view-mode-toggles" id="tabViewModeToggles">
+                            <button type="button" class="btn-view-toggle" id="btnViewCards" title="Card View" onclick="switchTicketViewMode('cards')">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M3.89124 3.89124C5.28249 2.5 7.52166 2.5 12 2.5C16.4783 2.5 18.7175 2.5 20.1088 3.89124C21.5 5.28249 21.5 7.52166 21.5 12C21.5 16.4783 21.5 18.7175 20.1088 20.1088C18.7175 21.5 16.4783 21.5 12 21.5C7.52166 21.5 5.28249 21.5 3.89124 20.1088C2.5 18.7175 2.5 16.4783 2.5 12C2.5 7.52166 2.5 5.28249 3.89124 3.89124Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M12 2.5V21.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-view-toggle active" id="btnViewTable" title="Table View" onclick="switchTicketViewMode('table')">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="14" viewBox="0 0 17 14" fill="none">
+                                    <path d="M4.59863 1.00217L15.789 1.00217" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                    <path d="M1 1H1.00837" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M1 6.60025H1.00837" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M1 12.2005H1.00837" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M4.59863 6.60242L15.789 6.60242" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                    <path d="M4.59863 12.2026L15.789 12.2026" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+<script type="text/javascript">
+function resetAllFilters() {
+    $('.filter-multiselect-container input[type="hidden"]').each(function() {
+        var allVal = $(this).siblings('.filter-multiselect-menu').find('.chk-filter-all').data('allval') || "Any";
+        $(this).val(allVal);
+    });
+    $('.chk-filter-all').prop('checked', true);
+    $('.chk-filter-item').prop('checked', true);
+
+    // Reset multi-select titles
+    $('#title_TicketStatus').text('All Status');
+    $('#title_Priority').text('All Priorities');
+    $('#title_category').text('All Category');
+    $('#title_Owner').text('Anyone');
+    $('#title_AssignedTo').text('All Assign');
+
+    // Reset Date Range
+    $('.date-range-option').removeClass('active');
+    $('.date-range-option[data-range="all"]').addClass('active');
+    $('#title_DateRange').text('All Time');
+    var todayStr = (new Date()).toISOString().split('T')[0];
+    if (typeof moment === 'function') {
+        todayStr = moment().format('YYYY-MM-DD');
+    }
+    $('#liveDateRange').val(todayStr + ' - ' + todayStr);
+
+    // Reset Running Task filter if on Open Tickets tab
+    if ($('#chkRunningTaskOnly').length) {
+        $('#chkRunningTaskOnly').prop('checked', false);
+        $('#filterIsTaskRunning').val('false');
+        try {
+            var rKey = 'kira_ticket_running_task_' + (window.currentTicketDeskUserId || 'default');
+            localStorage.setItem(rKey, 'false');
+            var d = new Date();
+            d.setTime(d.getTime() + (365 * 24 * 60 * 60 * 1000));
+            document.cookie = 'TD_RunningTask_' + (window.currentTicketDeskUserId || 'default') + '=false; expires=' + d.toUTCString() + '; path=/';
+        } catch (e) {}
+    }
+
+    // Reset Search
+    $('#topTicketSearchInput').val('');
+    $('#ticketSearchBoxContainer').removeClass('open');
+
+    // Apply Live Table Filter (preserving active project selection)
+    if (typeof applyLiveTicketFilters === 'function') {
+        applyLiveTicketFilters();
+    }
+
+    // Submit filter form to reset Status, Priority, Category, Owner, Assign without resetting Project
+    if (typeof submitFilterFormAjax === 'function') {
+        submitFilterFormAjax();
+    } else {
+        $('#filterSubmitButton').click();
+    }
+}
+</script>
+
+<script type="text/javascript">
+(function () {
+    // 0. Instant tab activation & AJAX page load on click
+    $(document).off('click.statusTab', '.ticket-status-tab')
+               .on('click.statusTab', '.ticket-status-tab', function (e) {
+        e.preventDefault();
+        var $tab = $(this);
+        var url = $tab.attr('href');
+        if (!url || url === '#' || url === 'javascript:void(0)') return;
+
+        $('.ticket-status-tab').removeClass('active');
+        $('.ticket-status-tab .tab-count-pill').removeClass('tab-count-active').addClass('tab-count-muted');
+        $tab.addClass('active');
+        $tab.find('.tab-count-pill').removeClass('tab-count-muted').addClass('tab-count-active');
+
+        $('#ticketList').fadeTo(100, 0.4);
+
+        $.ajax({
+            url: url,
+            type: 'GET',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            success: function (data) {
+                $('#ticketList').html(data).fadeTo(100, 1.0);
+                if (window.ticketCenter && window.ticketCenter.completeChangeList) {
+                    window.ticketCenter.completeChangeList();
+                }
+                if (window.history && window.history.pushState) {
+                    window.history.pushState({ isAjaxTab: true }, '', url);
+                }
+            },
+            error: function () {
+                $('#ticketList').fadeTo(100, 1.0);
+            }
+        });
+    });
+
+    if (!window._tdTabPopstateBound) {
+        window._tdTabPopstateBound = true;
+        $(window).on('popstate', function (e) {
+            if (location.pathname.indexOf('/tickets') !== -1) {
+                $('#ticketList').fadeTo(100, 0.4);
+                $.ajax({
+                    url: location.href,
+                    type: 'GET',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    success: function (data) {
+                        $('#ticketList').html(data).fadeTo(100, 1.0);
+                        if (window.ticketCenter && window.ticketCenter.completeChangeList) {
+                            window.ticketCenter.completeChangeList();
+                        }
+                    },
+                    error: function () {
+                        $('#ticketList').fadeTo(100, 1.0);
+                    }
+                });
+            }
+        });
+    }
+
+    // 1. Toggle dropdown menu open/close & focus search box
+    $(document).off('click.filterBtn', '.filter-multiselect-btn')
+               .on('click.filterBtn', '.filter-multiselect-btn', function (e) {
+        if ($(this).attr('id') === 'topProjectDropdownBtn') {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var $container = $(this).closest('.filter-multiselect-container');
+        var isOpen = $container.hasClass('open');
+        
+        $('.filter-multiselect-container, .top-project-dropdown-wrapper, .project-dropdown-container, .admin-dropdown-container').removeClass('open');
+        if (!isOpen) {
+            $container.find('.txt-filter-search').val('');
+            $container.find('.checkbox-item').show();
+            $container.addClass('open');
+            setTimeout(function () {
+                $container.find('.txt-filter-search').focus();
+            }, 50);
+        }
+    });
+
+    // 1.1 Date Range Option Preset Click Handler
+    $(document).off('click.dateRangeOpt', '.date-range-option')
+               .on('click.dateRangeOpt', '.date-range-option', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var rangeType = $(this).data('range');
+        var text = $(this).text().trim();
+        $('.date-range-option').removeClass('active');
+        $(this).addClass('active');
+
+        var startDateStr = '';
+        var endDateStr = '';
+        var todayStr = moment ? moment().format('YYYY-MM-DD') : '';
+
+        if (rangeType === 'today') {
+            startDateStr = todayStr;
+            endDateStr = todayStr;
+        } else if (rangeType === 'yesterday') {
+            var yest = moment().subtract(1, 'days').format('YYYY-MM-DD');
+            startDateStr = yest;
+            endDateStr = yest;
+        } else if (rangeType === '7') {
+            startDateStr = moment().subtract(6, 'days').format('YYYY-MM-DD');
+            endDateStr = todayStr;
+        } else if (rangeType === '30') {
+            startDateStr = moment().subtract(29, 'days').format('YYYY-MM-DD');
+            endDateStr = todayStr;
+        } else if (rangeType === '90') {
+            startDateStr = moment().subtract(89, 'days').format('YYYY-MM-DD');
+            endDateStr = todayStr;
+        } else if (rangeType === 'all') {
+            startDateStr = '';
+            endDateStr = '';
+        }
+
+        var rangeVal = (startDateStr && endDateStr) ? (startDateStr + ' - ' + endDateStr) : '';
+        $('#liveDateRange').val(rangeVal);
+        $('#title_DateRange').text(rangeVal || text);
+        $('#container_DateRange').removeClass('open');
+
+        if (typeof submitFilterFormAjax === 'function') {
+            submitFilterFormAjax();
+        }
+    });
+
+    // 1.2 Custom Date Range Apply Handler
+    $(document).off('click.applyCustomRange', '#btnApplyCustomDateRange')
+               .on('click.applyCustomRange', '#btnApplyCustomDateRange', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var fromVal = $('#dateRangeFrom').val();
+        var toVal = $('#dateRangeTo').val();
+
+        if (!fromVal && !toVal) {
+            if (window.Swal) {
+                Swal.fire({ icon: 'warning', title: 'Select Date', text: 'Please select From Date or To Date', timer: 1500, showConfirmButton: false });
+            }
+            return;
+        }
+
+        var fromStr = fromVal || toVal;
+        var toStr = toVal || fromVal;
+        var rangeVal = fromStr + ' - ' + toStr;
+
+        $('.date-range-option').removeClass('active');
+        $('#liveDateRange').val(rangeVal);
+        $('#title_DateRange').text(rangeVal);
+        $('#container_DateRange').removeClass('open');
+
+        if (typeof submitFilterFormAjax === 'function') {
+            submitFilterFormAjax();
+        }
+    });
+
+    // 1.3 Custom Date Range Clear Handler
+    $(document).off('click.clearDateRange', '#btnClearDateRange')
+               .on('click.clearDateRange', '#btnClearDateRange', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        $('#dateRangeFrom').val('');
+        $('#dateRangeTo').val('');
+        $('#liveDateRange').val('');
+        $('.date-range-option').removeClass('active');
+        $('.date-range-option[data-range="all"]').addClass('active');
+        $('#title_DateRange').text('All Time');
+        $('#container_DateRange').removeClass('open');
+
+        if (typeof submitFilterFormAjax === 'function') {
+            submitFilterFormAjax();
+        }
+    });
+
+    // 2. Real-time search filter for multi-select dropdown items
+    $(document).off('keyup input', '.txt-filter-search')
+               .on('keyup input', '.txt-filter-search', function () {
+        var searchVal = $.trim($(this).val()).toLowerCase();
+        var inputName = $(this).data('input');
+        var $menu = $(this).closest('.filter-multiselect-menu');
+        $menu.find('.checkbox-item').not('#item_all_' + inputName).each(function () {
+            var text = $(this).text().toLowerCase();
+            if (text.indexOf(searchVal) !== -1) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    });
+
+    // 3. Prevent menu content clicks from closing dropdown
+    $(document).off('click.filterMenu', '.filter-multiselect-menu')
+               .on('click.filterMenu', '.filter-multiselect-menu', function (e) {
+        e.stopPropagation();
+    });
+
+    // 4. Click anywhere on option row toggles checkbox
+    $(document).off('click.itemRow', '.filter-multiselect-menu .checkbox-item')
+               .on('click.itemRow', '.filter-multiselect-menu .checkbox-item', function (e) {
+        if ($(e.target).is('input[type="checkbox"]') || $(e.target).is('label')) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var $chk = $(this).find('input[type="checkbox"]');
+        $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+    });
+
+    // 5. Select All Master Checkbox (instantly updates item checkboxes & applies filter)
+    $(document).off('change.filterAll', '.chk-filter-all')
+               .on('change.filterAll', '.chk-filter-all', function () {
+        var inputName = $(this).data('input');
+        var isChecked = $(this).is(':checked');
+        var allValue = $(this).data('allval') || 'Any';
+        $('.chk-filter-item-' + inputName).prop('checked', isChecked);
+        updateFilterMultiSelectValue(inputName, allValue, false);
+    });
+
+    // 6. Item Checkbox (instantly updates master checkbox & applies filter)
+    $(document).off('change.filterItem', '.chk-filter-item')
+               .on('change.filterItem', '.chk-filter-item', function () {
+        var inputName = $(this).data('input');
+        var total = $('.chk-filter-item-' + inputName).length;
+        var checkedCount = $('.chk-filter-item-' + inputName + ':checked').length;
+        var $allChk = $('#chk_all_' + inputName);
+        var allValue = $allChk.data('allval') || 'Any';
+
+        if (total > 0 && checkedCount < total) {
+            $allChk.prop('checked', false);
+        } else if (total > 0 && checkedCount === total) {
+            $allChk.prop('checked', true);
+        }
+
+        updateFilterMultiSelectValue(inputName, allValue, false);
+    });
+
+    // 7. Update Hidden Input Value & Submit Filter
+    window.updateFilterMultiSelectValue = function (name, defaultVal, shouldClose) {
+        var selectedVals = [];
+        var selectedTexts = [];
+        var total = $('.chk-filter-item-' + name).length;
+        var checkedItems = $('.chk-filter-item-' + name + ':checked');
+        var $allChk = $('#chk_all_' + name);
+        var defaultText = $allChk.data('alltext') || defaultVal || '-- All --';
+        var allVal = $allChk.data('allval') || defaultVal || 'Any';
+
+        if ($allChk.is(':checked')) {
+            if (total > 0 && checkedItems.length < total) {
+                $allChk.prop('checked', false);
+            } else {
+                $('.chk-filter-item-' + name).prop('checked', true);
+                $('#hidden_' + name).val(allVal);
+                $('#title_' + name).text(defaultText);
+                if (shouldClose) { $('.filter-multiselect-container').removeClass('open'); }
+                if (typeof applyLiveTicketFilters === 'function') { applyLiveTicketFilters(); }
+                if (typeof debouncedSubmitFilterForm === 'function') { debouncedSubmitFilterForm(); } else { submitFilterFormAjax(); }
+                return;
+            }
+        }
+        
+        if (checkedItems.length === 0) {
+            $allChk.prop('checked', false);
+            $('#hidden_' + name).val('none');
+            $('#title_' + name).text('None');
+        } else {
+            $allChk.prop('checked', false);
+            checkedItems.each(function () {
+                selectedVals.push($(this).data('val'));
+                selectedTexts.push($(this).data('text') || $(this).next('label').text().trim());
+            });
+            var valStr = selectedVals.join(',');
+            $('#hidden_' + name).val(valStr);
+
+            if (selectedTexts.length === 1) {
+                $('#title_' + name).text(selectedTexts[0]);
+            } else {
+                $('#title_' + name).text(selectedTexts.length + ' Selected');
+            }
+        }
+
+        if (shouldClose) {
+            $('.filter-multiselect-container').removeClass('open');
+        }
+
+        // Instantly filter visible table rows and kanban cards on UI
+        if (typeof applyLiveTicketFilters === 'function') {
+            applyLiveTicketFilters();
+        }
+
+        // Perform debounced AJAX update to persist filters and update pagination
+        if (typeof debouncedSubmitFilterForm === 'function') {
+            debouncedSubmitFilterForm();
+        } else {
+            submitFilterFormAjax();
+        }
+    };
+
+    // Helper function: Debounce AJAX submission
+    var filterAjaxDebounceTimer = null;
+    window.debouncedSubmitFilterForm = function () {
+        if (filterAjaxDebounceTimer) {
+            clearTimeout(filterAjaxDebounceTimer);
+        }
+        filterAjaxDebounceTimer = setTimeout(function () {
+            submitFilterFormAjax();
+        }, 400);
+    };
+
+    // Helper function: Submit filter form via smooth AJAX without full page reload
+    window.submitFilterFormAjax = function () {
+        var $form = $('#filterForm');
+        if (!$form.length) return;
+
+        if (filterAjaxDebounceTimer) {
+            clearTimeout(filterAjaxDebounceTimer);
+            filterAjaxDebounceTimer = null;
+        }
+
+        var currentSelectVal = $('#PageSize').val() || $('select[name="PageSize"]').val();
+        if (currentSelectVal && currentSelectVal !== "") {
+            window.lastSelectedPageSize = currentSelectVal;
+        }
+        var pageSizeVal = window.lastSelectedPageSize || $('#filterPageSizeHidden').val() || 12;
+        $('#filterPageSizeHidden').val(pageSizeVal);
+
+        var url = $form.attr('action');
+        var formData = $form.serialize();
+
+        // Preserve active open dropdown state
+        var $openContainer = $('.filter-multiselect-container.open, .top-project-dropdown-wrapper.open');
+        var openDropdownId = $openContainer.length ? $openContainer.attr('id') : null;
+        var openSearchInputVal = '';
+        var isSearchFocused = false;
+        if ($openContainer.length) {
+            var $searchIn = $openContainer.find('input[type="text"]');
+            if ($searchIn.length) {
+                openSearchInputVal = $searchIn.val();
+                isSearchFocused = $searchIn.is(':focus');
+            }
+        }
+
+        $('#ticketList').fadeTo(80, 0.6);
+
+        $.ajax({
+            url: url,
+            type: 'POST',
+            data: formData,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            success: function (data) {
+                $('#ticketList').html(data).fadeTo(80, 1.0);
+
+                // Restore open dropdown state
+                if (openDropdownId) {
+                    var $restoredContainer = $('#' + openDropdownId);
+                    if ($restoredContainer.length) {
+                        $restoredContainer.addClass('open');
+                        if (openSearchInputVal) {
+                            var $s = $restoredContainer.find('input[type="text"]');
+                            $s.val(openSearchInputVal).trigger('input');
+                            if (isSearchFocused) {
+                                $s.focus();
+                            }
+                        }
+                    }
+                }
+
+                if (typeof ticketCenter !== 'undefined' && ticketCenter.makeClicky) {
+                    ticketCenter.makeClicky();
+                }
+                if (typeof initTicketViewMode === 'function') {
+                    initTicketViewMode();
+                }
+                if (typeof initKanbanDragAndDrop === 'function') {
+                    initKanbanDragAndDrop();
+                }
+                if (typeof applyLiveTicketFilters === 'function') {
+                    applyLiveTicketFilters();
+                }
+                if (typeof reorderPaginationButtons === 'function') {
+                    reorderPaginationButtons();
+                }
+            },
+            error: function () {
+                $('#ticketList').fadeTo(80, 1.0);
+            }
+        });
+    };
+
+    // 8.1. Expandable Search Box Handlers
+    $(document).off('click.searchToggle', '#btnToggleSearch, .trigger-global-search')
+               .on('click.searchToggle', '#btnToggleSearch, .trigger-global-search', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof openGlobalSearchModal === 'function') {
+            openGlobalSearchModal();
+        }
+    });
+
+    // 9. Close dropdowns and search when clicking anywhere outside
+    $(document).off('click.filterOutside').on('click.filterOutside', function (e) {
+        if (!$(e.target).closest('.filter-multiselect-container').length) {
+            $('.filter-multiselect-container').removeClass('open');
+        }
+        if (!$(e.target).closest('.top-project-dropdown-wrapper').length) {
+            $('.top-project-dropdown-wrapper').removeClass('open');
+        }
+        if (!$(e.target).closest('#customColumnsDropdownWrapper').length) {
+            $('#customColumnsDropdownWrapper').removeClass('open');
+        }
+        if (!$(e.target).closest('#ticketSearchBoxContainer').length) {
+            var searchVal = $.trim($('#topTicketSearchInput').val());
+            if (searchVal === '') {
+                $('#ticketSearchBoxContainer').removeClass('open');
+            }
+        }
+    });
+
+    // Running Task Checkbox Filter (Open Tickets tab) with localStorage & server filtering
+    var runningTaskStorageKey = 'kira_ticket_running_task_' + (window.currentTicketDeskUserId || 'default');
+    
+    function setRunningTaskCookie(val) {
+        var d = new Date();
+        d.setTime(d.getTime() + (365 * 24 * 60 * 60 * 1000));
+        document.cookie = 'TD_RunningTask_' + (window.currentTicketDeskUserId || 'default') + '=' + val + '; expires=' + d.toUTCString() + '; path=/';
+    }
+
+    // Sync on page load/ready
+    $(function () {
+        if ($('#chkRunningTaskOnly').length) {
+            var savedPref = localStorage.getItem(runningTaskStorageKey);
+            var isCurrentModelActive = $('#filterIsTaskRunning').val() === 'true';
+            if (savedPref !== null) {
+                var shouldBeChecked = savedPref === 'true';
+                if ($('#chkRunningTaskOnly').is(':checked') !== shouldBeChecked) {
+                    $('#chkRunningTaskOnly').prop('checked', shouldBeChecked);
+                }
+                $('#filterIsTaskRunning').val(shouldBeChecked ? 'true' : 'false');
+                setRunningTaskCookie(shouldBeChecked ? 'true' : 'false');
+                if (shouldBeChecked !== isCurrentModelActive) {
+                    if (typeof submitFilterFormAjax === 'function') {
+                        submitFilterFormAjax();
+                    }
+                }
+            } else {
+                localStorage.setItem(runningTaskStorageKey, isCurrentModelActive ? 'true' : 'false');
+                setRunningTaskCookie(isCurrentModelActive ? 'true' : 'false');
+            }
+        }
+    });
+
+    $(document).off('change.runningTask', '#chkRunningTaskOnly')
+               .on('change.runningTask', '#chkRunningTaskOnly', function () {
+        var isChecked = $(this).is(':checked');
+        $('#filterIsTaskRunning').val(isChecked ? 'true' : 'false');
+        try {
+            localStorage.setItem(runningTaskStorageKey, isChecked ? 'true' : 'false');
+        } catch (e) {}
+        setRunningTaskCookie(isChecked ? 'true' : 'false');
+
+        if (typeof submitFilterFormAjax === 'function') {
+            submitFilterFormAjax();
+        } else {
+            $('#filterForm').submit();
+        }
+    });
+
+    // Global Search Bar Navigation (on Enter key or icon click)
+    window.performGlobalSearch = function () {
+        var q = $.trim($('#globalNavSearchInput').val());
+        if (q) {
+            window.location.href = '@Url.Action("Index", "Search", new { area = "" })?term=' + encodeURIComponent(q);
+        }
+    };
+
+    $(document).off('keydown.navSearch', '#globalNavSearchInput')
+               .on('keydown.navSearch', '#globalNavSearchInput', function (e) {
+        if (e.keyCode === 13 || e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            performGlobalSearch();
+            return false;
+        }
+    });
+
+    // 10. Keyboard Navigation for Multi-Select Dropdowns (Down Arrow, Up Arrow, Space, Enter, Escape)
+    $(document).off('keydown.filterKeyNav', '.filter-multiselect-container')
+               .on('keydown.filterKeyNav', '.filter-multiselect-container', function (e) {
+        var $container = $(this);
+        if (!$container.hasClass('open')) return;
+
+        var key = e.which || e.keyCode;
+        var $menu = $container.find('.filter-multiselect-menu');
+        var $visibleItems = $menu.find('.checkbox-item:visible, .date-range-option:visible');
+        var $focused = $visibleItems.filter('.item-keyboard-focused');
+
+        if (key === 40) { // Down Arrow
+            e.preventDefault();
+            if ($focused.length === 0) {
+                $visibleItems.first().addClass('item-keyboard-focused');
+            } else {
+                var nextIndex = $visibleItems.index($focused) + 1;
+                if (nextIndex < $visibleItems.length) {
+                    $focused.removeClass('item-keyboard-focused');
+                    $visibleItems.eq(nextIndex).addClass('item-keyboard-focused');
+                }
+            }
+            var $cur = $menu.find('.item-keyboard-focused');
+            if ($cur.length && $cur[0].scrollIntoView) {
+                $cur[0].scrollIntoView({ block: 'nearest' });
+            }
+        } else if (key === 38) { // Up Arrow
+            e.preventDefault();
+            if ($focused.length > 0) {
+                var prevIndex = $visibleItems.index($focused) - 1;
+                $focused.removeClass('item-keyboard-focused');
+                if (prevIndex >= 0) {
+                    $visibleItems.eq(prevIndex).addClass('item-keyboard-focused');
+                    var $cur = $menu.find('.item-keyboard-focused');
+                    if ($cur.length && $cur[0].scrollIntoView) {
+                        $cur[0].scrollIntoView({ block: 'nearest' });
+                    }
+                } else {
+                    $container.find('.txt-filter-search').focus();
+                }
+            }
+        } else if (key === 32) { // Space key (Toggle checkbox)
+            if ($focused.length > 0 && !$(e.target).is('input[type="text"]')) {
+                e.preventDefault();
+                var $chk = $focused.find('input[type="checkbox"]');
+                if ($chk.length) {
+                    $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+                } else if ($focused.hasClass('date-range-option')) {
+                    $focused.click();
+                }
+            }
+        } else if (key === 13) { // Enter key (Toggle or Close menu)
+            e.preventDefault();
+            if ($focused.length && $focused.hasClass('date-range-option')) {
+                $focused.click();
+            } else if ($focused.length && $focused.find('input[type="checkbox"]').length) {
+                var $chk = $focused.find('input[type="checkbox"]');
+                $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+            } else {
+                $container.removeClass('open');
+                $container.find('.filter-multiselect-btn').focus();
+            }
+        } else if (key === 27) { // Escape key (Close menu)
+            e.preventDefault();
+            $container.removeClass('open');
+            $container.find('.filter-multiselect-btn').focus();
+        }
+    });
+})();
+</script>
+
+<!-- Export Project Selection Modal Dialog (Themed to match Project Dropdown UI) -->
+<div class="export-proj-modal-backdrop" id="exportProjModal" style="display: none;">
+    <div class="export-proj-modal-card">
+        <div class="export-proj-modal-header">
+            <h4 class="export-proj-modal-title">Select Projects to Export</h4>
+            <div class="export-proj-modal-actions">
+                <button type="button" class="btn-export-submit" id="btnSubmitExportModal">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    Export
+                </button>
+                <button type="button" class="export-proj-modal-close" id="btnCloseExportModal" aria-label="Close" title="Close">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+        </div>
+        <div class="export-proj-modal-body">
+            <label class="export-proj-label">Choose Project(s):</label>
+
+            <!-- Search Bar -->
+            <div style="position: relative; margin-bottom: 10px;">
+                <i class="fa fa-search" style="position: absolute; left: 12px; top: 11px; color: #94a3b8; font-size: 13px; z-index: 10; pointer-events: none;"></i>
+                <input type="text" id="txtExportProjSearch" class="form-control input-sm" placeholder="Search..." style="font-size: 13px; height: 36px; padding: 6px 12px 6px 34px !important; border-radius: 8px; border: 1px solid var(--border-color); color: #1e293b; width: 100%; box-shadow: none;" autocomplete="off" />
+            </div>
+
+            <!-- All Project Checkbox Item -->
+            <div class="top-project-item checkbox-item" id="export_proj_item_all" style="margin-bottom: 4px;">
+                <input type="checkbox" class="chk-export-modal-all" id="chk_export_modal_all" checked="checked" />
+                <label for="chk_export_modal_all">All Project</label>
+            </div>
+
+            <!-- Scrollable Project Items List (Identical to Top Project Dropdown) -->
+            <div class="export-modal-items-scroll top-proj-items-scroll" style="max-height: 240px; overflow-y: auto; overflow-x: hidden; padding-right: 2px;">
+                @if (Model.AllowedProjects != null)
+                {
+                    foreach (var proj in Model.AllowedProjects)
+                    {
+                        var itemChkId = "chk_export_modal_" + proj.ProjectId;
+                        <div class="top-project-item checkbox-item export-modal-item">
+                            <input type="checkbox" class="chk-export-modal-item" id="@itemChkId" data-id="@proj.ProjectId" data-val="@proj.ProjectName" checked="checked" />
+                            <label for="@itemChkId" style="margin: 0; font-weight: 500; cursor: pointer; color: #1e293b;">@proj.ProjectName</label>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+        <div class="export-proj-modal-footer">
+            <button type="button" class="btn-export-cancel" id="btnCancelExportModal">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<style>
+.export-proj-modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(15, 23, 42, 0.65);
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    animation: exportModalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@@keyframes exportModalFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.export-proj-modal-card {
+    background: #ffffff;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 440px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    animation: exportModalSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@@keyframes exportModalSlideUp {
+    from { transform: translateY(12px) scale(0.98); opacity: 0; }
+    to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.export-proj-modal-header {
+    background: #ffffff;
+    padding: 20px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+}
+
+.export-proj-modal-title {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--black, #0f172a);
+    margin: 0;
+    letter-spacing: -0.01em;
+}
+
+.export-proj-modal-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.export-proj-modal-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #64748b;
+    cursor: pointer;
+    padding: 0;
+    transition: all 0.15s ease;
+    outline: none;
+}
+
+.export-proj-modal-close:hover {
+    background-color: #f1f5f9;
+    border-color: #e2e8f0;
+    color: #0f172a;
+}
+
+.export-proj-modal-close:active {
+    background-color: #e2e8f0;
+    transform: scale(0.96);
+}
+
+.export-proj-modal-body {
+    padding: 24px;
+}
+
+.export-proj-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 12px;
+    display: block;
+}
+
+.export-proj-modal-footer {
+    padding: 16px 24px;
+    background-color: #ffffff;
+    border-top: 1px solid var(--border-color, #e2e8f0);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+.btn-export-cancel {
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #475569;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    outline: none;
+}
+
+.btn-export-cancel:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #1e293b;
+}
+
+.btn-export-submit {
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffffff;
+    background: #3b82f6;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    transition: all 0.15s ease;
+    outline: none;
+}
+
+.btn-export-submit:hover {
+    background: #2563eb;
+}
+</style>
+
+<script type="text/javascript">
+$(document).ready(function () {
+    // 1. Export Excel Button Click Handler
+    $(document).off('click.exportExcel', '#btnExportExcel, .btn-export-excel')
+               .on('click.exportExcel', '#btnExportExcel, .btn-export-excel', function (e) {
+        e.preventDefault();
+        
+        var selectedTopProjects = [];
+        if (!$('#chk_top_proj_all').is(':checked')) {
+            $('.chk-top-proj-item:checked').each(function () {
+                var val = $(this).data('val');
+                if (val) {
+                    selectedTopProjects.push(val);
+                }
+            });
+        }
+
+        if (selectedTopProjects.length > 0) {
+            triggerExportDownload(selectedTopProjects.join(','));
+        } else {
+            openExportProjectModal();
+        }
+    });
+
+    // 2. Real-time Search filter inside Export Modal
+    $(document).off('keyup input', '#txtExportProjSearch')
+               .on('keyup input', '#txtExportProjSearch', function () {
+        var searchVal = $.trim($(this).val()).toLowerCase();
+        $('.export-modal-item').each(function () {
+            var text = $(this).text().toLowerCase();
+            if (text.indexOf(searchVal) !== -1) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    });
+
+    // 3. Click anywhere on top-project-item row inside export modal toggles checkbox
+    $(document).off('click.exportRow', '#exportProjModal .top-project-item')
+               .on('click.exportRow', '#exportProjModal .top-project-item', function (e) {
+        if ($(e.target).is('input[type="checkbox"]') || $(e.target).is('label')) {
+            return;
+        }
+        e.preventDefault();
+        var $chk = $(this).find('input[type="checkbox"]');
+        $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+    });
+
+    // 4. Select All Checkbox Handler in Export Modal
+    $(document).off('change.exportModalAll', '#chk_export_modal_all')
+               .on('change.exportModalAll', '#chk_export_modal_all', function () {
+        var isChecked = $(this).is(':checked');
+        $('.chk-export-modal-item').prop('checked', isChecked);
+    });
+
+    // 5. Item Checkbox Handler in Export Modal
+    $(document).off('change.exportModalItem', '.chk-export-modal-item')
+               .on('change.exportModalItem', '.chk-export-modal-item', function () {
+        var total = $('.chk-export-modal-item').length;
+        var checkedCount = $('.chk-export-modal-item:checked').length;
+        $('#chk_export_modal_all').prop('checked', total > 0 && total === checkedCount);
+    });
+
+    // 6. Close Modal
+    $(document).off('click.closeExportModal', '#btnCloseExportModal, #btnCancelExportModal')
+               .on('click.closeExportModal', '#btnCloseExportModal, #btnCancelExportModal', function () {
+        $('#exportProjModal').fadeOut(150);
+        $('body').removeClass('modal-open');
+    });
+
+    // 7. Submit Export from Modal
+    $(document).off('click.submitExportModal', '#btnSubmitExportModal')
+               .on('click.submitExportModal', '#btnSubmitExportModal', function () {
+        var selectedProjects = [];
+        var isAllSelected = $('#chk_export_modal_all').is(':checked');
+
+        if (!isAllSelected) {
+            $('.chk-export-modal-item:checked').each(function () {
+                var val = $(this).data('val');
+                if (val) {
+                    selectedProjects.push(val);
+                }
+            });
+        }
+
+        var projectNameParam = (!isAllSelected && selectedProjects.length) ? selectedProjects.join(',') : '';
+        triggerExportDownload(projectNameParam);
+        $('#exportProjModal').fadeOut(150);
+        $('body').removeClass('modal-open');
+    });
+
+    function openExportProjectModal() {
+        $('#txtExportProjSearch').val('');
+        $('.export-modal-item').show();
+        $('#chk_export_modal_all, .chk-export-modal-item').prop('checked', true);
+        $('#exportProjModal').fadeIn(180);
+        $('body').addClass('modal-open');
+    }
+
+    function triggerExportDownload(projectNameParam) {
+        var currentListName = '@Model.CurrentListSetting.ListName';
+        var url = '@Url.Action("ExportTickets", "TicketCenter")'
+            + '?listName=' + encodeURIComponent(currentListName)
+            + '&projectName=' + encodeURIComponent(projectNameParam);
+        window.location.href = url;
+    }
+});
+
+window.initLiveDateRangePicker = function () {
+    var wrapper = $('#dateInputWrapper');
+    var el = $('#liveDateRange');
+    if (wrapper.length && el.length && typeof DualDatePicker === 'function') {
+        wrapper.find('.date-picker-dropdown').remove();
+        wrapper.find('.input-icon, .input-chevron').remove();
+
+        var val = el.val();
+        var sDate = new Date();
+        var eDate = new Date();
+
+        if (val) {
+            var parts = val.split(' - ');
+            if (parts.length === 2) {
+                sDate = new Date(parts[0]);
+                eDate = new Date(parts[1]);
+            }
+        }
+
+        window.liveDualDatePicker = new DualDatePicker(wrapper[0], {
+            startDate: sDate,
+            endDate: eDate,
+            placeholder: 'Select date range...',
+            todayDate: new Date(),
+            onApply: function (start, end, formattedStr) {
+                if (start) {
+                    if (!end) {
+                        end = start;
+                    }
+                    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+                    var sStr = start.getFullYear() + '-' + pad(start.getMonth() + 1) + '-' + pad(start.getDate());
+                    var eStr = end.getFullYear() + '-' + pad(end.getMonth() + 1) + '-' + pad(end.getDate());
+                    var rangeVal = sStr + ' - ' + eStr;
+                    el.val(rangeVal);
+                } else {
+                    el.val('');
+                }
+                if (typeof submitFilterFormAjax === 'function') {
+                    submitFilterFormAjax();
+                }
+            },
+            onCancel: function () {
+                var today = new Date();
+                if (window.liveDualDatePicker) {
+                    window.liveDualDatePicker.setValue(today, today);
+                }
+                if (typeof submitFilterFormAjax === 'function') {
+                    submitFilterFormAjax();
+                }
+            }
+        });
+    }
+};
+
+// Initialize immediately
+window.initLiveDateRangePicker();
+</script>

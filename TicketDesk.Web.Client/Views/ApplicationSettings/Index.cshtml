@@ -1,0 +1,767 @@
+@using System.Collections.Generic
+@using TicketDesk.Localization.Views.ApplicationSettings
+@using TicketDesk.Domain.Model
+@model TicketDesk.Domain.Model.ApplicationSetting
+
+@{
+    ViewBag.Title = "Application Settings";
+}
+
+@section styles {
+    @Styles.Render("~/content/select2")
+    <style>
+        /* Container & Global Layout matching User Administration */
+        .app-settings-container {
+            width: 100%;
+            padding-top: 18px;
+            box-sizing: border-box;
+        }
+
+        /* Top Bar: Breadcrumb on Left, Controls (Search + Save) on Right */
+        .app-settings-topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .page-breadcrumb {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 14px;
+            color: #475467;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+
+        .page-breadcrumb a {
+            color: #475467;
+            text-decoration: none !important;
+            font-weight: 500;
+            transition: color 0.15s ease;
+        }
+
+        .page-breadcrumb a:hover {
+            color: var(--theme-color, #3B7DFD);
+        }
+
+        .page-breadcrumb .bc-sep {
+            color: #94A3B8;
+            font-size: 16px;
+            line-height: 1;
+            margin: 0 1px;
+        }
+
+        .page-breadcrumb .bc-current {
+            background: rgba(59, 125, 253, 0.06);
+            color: var(--theme-color, #3B7DFD);
+            font-size: 14px;
+            font-weight: 600;
+            padding: 5px 10px;
+            border-radius: 6px;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .app-settings-top-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        /* Settings Main Body Content: Extra Left and Right Space */
+        .app-settings-body {
+            padding-top: 12px !important;
+            max-width: 1440px;
+            margin: 0 auto;
+            padding: 0 15px;
+            box-sizing: border-box;
+        }
+
+        /* Search Box */
+        .settings-search-box {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            max-width: 235px;
+            width: 100%;
+        }
+
+        .settings-search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #64748B;
+            pointer-events: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+        }
+
+        .settings-search-input {
+            width: 100%;
+            height: 38px !important;
+            line-height: 36px !important;
+            padding: 0 14px 0 35px !important;
+            background: var(--white);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 14px;
+            color: #101828;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            box-sizing: border-box;
+            font-family: inherit;
+        }
+
+        .settings-search-input:focus {
+            border-color: var(--theme-color, #3B7DFD);
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+        }
+
+        .settings-search-input::placeholder {
+            color: #94A3B8;
+            opacity: 1;
+        }
+
+        /* Save Button */
+        .btn-save-settings {
+            background: var(--theme-color, #3B7DFD);
+            color: var(--white) !important;
+            border: 1px solid var(--theme-color, #3B7DFD);
+            border-radius: 8px;
+            height: 38px !important;
+            line-height: 36px !important;
+            padding: 0 18px;
+            font-size: 14px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            cursor: pointer;
+            text-decoration: none !important;
+            box-shadow: 0 2px 4px rgba(59, 125, 253, 0.2);
+            transition: all 0.2s ease-in-out;
+            outline: none;
+            white-space: nowrap;
+            box-sizing: border-box;
+        }
+
+        .btn-save-settings:hover {
+            background: var(--white);
+            color: var(--theme-color, #3B7DFD) !important;
+            border-color: var(--theme-color, #3B7DFD);
+        }
+
+        /* Section Cards Layout with generous vertical spacing */
+        .settings-section-block {
+            margin-bottom: 26px;
+        }
+
+        .settings-section-title {
+            font-size: 15px;
+            font-weight: 600;
+            color:var(--black);
+            margin: 0 0 10px 0;
+            letter-spacing: -0.1px;
+        }
+
+        .settings-card {
+            background: var(--white);
+            border: 1px solid var(--border-color, #EAECF0);
+            border-radius: 12px;
+            padding: 16px 22px;
+            box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        /* Settings Form Row */
+        .setting-row {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+        }
+
+        .setting-label {
+            width: 180px;
+            flex-shrink: 0;
+            font-size: 14px;
+            font-weight: 600;
+            color: #1E293B;
+            margin: 0;
+            line-height: 1.3;
+        }
+
+        .setting-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .setting-input-text {
+            width: 100%;
+            height: 38px;
+            background: var(--white);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0 14px;
+            font-size: 14px;
+            color: #101828;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            box-sizing: border-box;
+            font-family: inherit;
+        }
+
+        .setting-input-text:focus {
+            border-color: var(--theme-color, #3B7DFD);
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+        }
+
+        .setting-input-text::placeholder {
+            color: #98A2B3;
+            opacity: 1;
+        }
+
+        /* Select2 Customization matching Reference Screenshot 1 */
+        .select2-container-multi {
+            width: 100% !important;
+        }
+
+        .select2-container-multi .select2-choices {
+            min-height: 38px !important;
+            border: 1px solid #E2E8F0 !important;
+            border-radius: 8px !important;
+            background-color: var(--white) !important;
+            background-image: none !important;
+            box-shadow: none !important;
+            padding: 4px 32px 4px 6px !important;
+            display: flex !important;
+            flex-wrap: wrap !important;
+            align-items: center !important;
+            gap: 6px !important;
+            box-sizing: border-box !important;
+            transition: all 0.15s ease !important;
+            position: relative !important;
+        }
+
+        .select2-container-multi.select2-container-active .select2-choices {
+            border-color: var(--theme-color, #3B7DFD) !important;
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12) !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice {
+            background: #F1F4F9 !important;
+            border: none !important;
+            border-radius: 6px !important;
+            color: #334155 !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            padding: 5px 10px 5px 12px !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 6px !important;
+            line-height: 1.2 !important;
+            position: relative !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice > div {
+            color: #334155 !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            line-height: 1.2 !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice .select2-search-choice-close {
+            position: static !important;
+            transform: none !important;
+            background: none !important;
+            width: 12px !important;
+            height: 12px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            text-decoration: none !important;
+            outline: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            cursor: pointer !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice .select2-search-choice-close::after {
+            content: "" !important;
+            width: 9px;
+            height: 9px;
+            display: inline-block;
+            background-color: #475467;
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+            transition: background-color 0.15s ease;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-choice .select2-search-choice-close:hover::after {
+            background-color: #0F172A;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-field {
+            margin: 0 !important;
+            padding: 0 !important;
+            flex: 1 1 50px !important;
+            min-width: 50px !important;
+        }
+
+        .select2-container-multi .select2-choices .select2-search-field input {
+            font-size: 13px !important;
+            color: #0F172A !important;
+            padding: 2px 4px !important;
+            font-family: inherit !important;
+            border: none !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            outline: none !important;
+            height: auto !important;
+            min-height: 24px !important;
+            width: 100% !important;
+        }
+
+        /* Wrapper arrow icon for select2-multi containers */
+        .select2-multi-wrapper {
+            position: relative;
+            width: 100%;
+        }
+
+        .select2-multi-wrapper:after {
+            content: '';
+            position: absolute;
+            right: 14px;
+            top: 15px;
+            width: 7px;
+            height: 7px;
+            border-right: 2px solid #64748B;
+            border-bottom: 2px solid #64748B;
+            transform: rotate(45deg);
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* Select2 Dropdown Overlay */
+        .select2-drop-mask {
+            z-index: 100040 !important;
+        }
+        .select2-drop {
+            z-index: 100050 !important;
+            border-radius: 8px !important;
+            border: 1px solid #CBD5E1 !important;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12) !important;
+            padding: 6px !important;
+            background: var(--white) !important;
+        }
+        .select2-results .select2-highlighted {
+            background-color: var(--theme-color, #3B7DFD) !important;
+            color: var(--white) !important;
+            border-radius: 6px !important;
+        }
+
+        /* Custom Checkbox */
+        .custom-checkbox-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            user-select: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        .custom-checkbox-wrap input[type="checkbox"] {
+            position: absolute;
+            opacity: 0;
+            cursor: pointer;
+            height: 0;
+            width: 0;
+        }
+
+        .custom-checkbox-mark {
+            height: 17px;
+            width: 17px;
+            background-color: var(--white);
+            border: 1.5px solid #CBD5E1;
+            border-radius: 4px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.15s ease-in-out;
+            box-sizing: border-box;
+            flex-shrink: 0;
+        }
+
+        .custom-checkbox-wrap:hover input ~ .custom-checkbox-mark {
+            border-color: #94A3B8;
+            background-color: #F8FAFC;
+        }
+
+        .custom-checkbox-wrap input:checked ~ .custom-checkbox-mark {
+            background-color: var(--theme-color, #3B7DFD);
+            border-color: var(--theme-color, #3B7DFD);
+        }
+
+        .custom-checkbox-mark:after {
+            content: "";
+            display: none;
+            width: 4.5px;
+            height: 8.5px;
+            border: solid var(--white);
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg) translate(-0.5px, -1px);
+        }
+
+        .custom-checkbox-wrap input:checked ~ .custom-checkbox-mark:after {
+            display: block;
+        }
+
+        .custom-checkbox-text {
+            font-size: 14px;
+            font-weight: 500;
+            color: #334155;
+        }
+
+        /* Custom Radio Buttons */
+        .custom-radio-group {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            padding: 0;
+        }
+
+        .custom-radio-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            user-select: none;
+            margin: 0;
+        }
+
+        .custom-radio-wrap input[type="radio"] {
+            position: absolute;
+            opacity: 0;
+            cursor: pointer;
+            height: 0;
+            width: 0;
+        }
+
+        .custom-radio-mark {
+            height: 18px;
+            width: 18px;
+            background-color: var(--white);
+            border: 1.5px solid #CBD5E1;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.15s ease-in-out;
+            box-sizing: border-box;
+            flex-shrink: 0;
+        }
+
+        .custom-radio-wrap:hover input ~ .custom-radio-mark {
+            border-color: var(--theme-color, #3B7DFD);
+        }
+
+        .custom-radio-wrap input:checked ~ .custom-radio-mark {
+            border-color: var(--theme-color, #3B7DFD);
+            background-color: var(--theme-color, #3B7DFD);
+        }
+
+        .custom-radio-mark:after {
+            content: "";
+            display: none;
+            width: 6.5px;
+            height: 6.5px;
+            background-color: var(--white);
+            border-radius: 50%;
+        }
+
+        .custom-radio-wrap input:checked ~ .custom-radio-mark:after {
+            display: block;
+        }
+
+        .custom-radio-text {
+            font-size: 14px;
+            font-weight: 600;
+            color: #1E293B;
+        }
+
+        .settings-editor-help {
+            margin-top: 6px;
+            line-height: 1.45;
+            color: #64748B;
+        }
+
+        .settings-editor-help p {
+            margin: 0 0 3px 0;
+            font-size: 14px;
+        }
+
+        .settings-editor-help p:last-child {
+            margin-bottom: 0;
+        }
+    </style>
+}
+
+<main class="app-settings-container">
+    @using (Html.BeginForm("Index", "ApplicationSettings", FormMethod.Post, new { id = "appSettingsForm", autocomplete = "off" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.ValidationSummary(true, "", new { @class = "text-danger" })
+        @Html.HiddenFor(model => model.ApplicationName)
+
+        <!-- Topbar: Breadcrumb on Left + Controls (Search + Save) on Right -->
+        <div class="app-settings-topbar">
+            <div class="page-breadcrumb">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                    <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+                <span class="bc-sep">&rsaquo;</span>
+                <span>Settings</span>
+                <span class="bc-sep">&rsaquo;</span>
+                <span class="bc-current">Application Settings</span>
+            </div>
+
+            <div class="app-settings-top-controls">
+                <!-- Search Box -->
+                <div class="settings-search-box">
+                    <span class="settings-search-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 20 20" fill="none">
+                            <path d="M17.5 17.5L13.875 13.875M15.8333 9.16667C15.8333 12.8486 12.8486 15.8333 9.16667 15.8333C5.48477 15.8333 2.5 12.8486 2.5 9.16667C2.5 5.48477 5.48477 2.5 9.16667 2.5C12.8486 2.5 15.8333 5.48477 15.8333 9.16667Z" stroke="#64748B" stroke-width="1.67" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </span>
+                    <input type="text" id="txtSettingsSearch" class="settings-search-input" placeholder="Search..." autocomplete="off" />
+                </div>
+
+                <!-- Save Button -->
+                <button type="submit" class="btn-save-settings" id="btnSaveSettings">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                        <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                        <polyline points="7 3 7 8 15 8"></polyline>
+                    </svg>
+                    <span>Save</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="app-settings-body">
+
+        <!-- Section 1: List Settings (Matching Reference Photo 1) -->
+        <div class="settings-section-block">
+            <h3 class="settings-section-title">List Settings</h3>
+            <div class="settings-card">
+                <!-- Ticket Types -->
+                <div class="setting-row">
+                    <label class="setting-label" for="tickettypes">Ticket Types</label>
+                    <div class="setting-content">
+                        @Html.Partial("_TagMultiSelect", new TicketDesk.Web.Client.Models.TagMultiSelectModel {
+                            InputName = "tickettypes",
+                            ValueString = Model.GetTicketTypes(),
+                            AvailableOptions = new[] { "CriticalError", "MinorError", "NewRequirement", "Bug", "Task", "Improvement" },
+                            Placeholder = "Type or select ticket types..."
+                        })
+                    </div>
+                </div>
+
+                <!-- Categories -->
+                <div class="setting-row">
+                    <label class="setting-label" for="categories">Categories</label>
+                    <div class="setting-content">
+                        @Html.Partial("_TagMultiSelect", new TicketDesk.Web.Client.Models.TagMultiSelectModel {
+                            InputName = "categories",
+                            ValueString = Model.GetCategories(),
+                            AvailableOptions = Model.SelectLists.CategoryList ?? new List<string>(),
+                            Placeholder = "Type or select categories..."
+                        })
+                    </div>
+                </div>
+
+                <!-- Priorities -->
+                <div class="setting-row">
+                    <label class="setting-label" for="priorities">Priorities</label>
+                    <div class="setting-content">
+                        @Html.Partial("_TagMultiSelect", new TicketDesk.Web.Client.Models.TagMultiSelectModel {
+                            InputName = "priorities",
+                            ValueString = Model.GetPriorities(),
+                            AvailableOptions = Model.SelectLists.PriorityList ?? new List<string>(),
+                            Placeholder = "Type or select priorities..."
+                        })
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 2: Security Settings (Matching Reference Photo 1) -->
+        <div class="settings-section-block">
+            <h3 class="settings-section-title">Security Settings</h3>
+            <div class="settings-card">
+                <!-- Default New User Roles -->
+                <div class="setting-row">
+                    <label class="setting-label" for="defaultroles">Default New User Roles</label>
+                    <div class="setting-content">
+                        @Html.Partial("_TagMultiSelect", new TicketDesk.Web.Client.Models.TagMultiSelectModel {
+                            InputName = "defaultroles",
+                            ValueString = Model.GetDefaultNewUserRolesString(),
+                            AvailableOptions = Model.GetAllRoleNames(),
+                            Placeholder = "Select default new user roles..."
+                        })
+                    </div>
+                </div>
+
+                <!-- Default Logon Domain -->
+                <div class="setting-row">
+                    <label class="setting-label" for="SecuritySettings_DefaultLogonDomain">Default Logon Domain</label>
+                    <div class="setting-content">
+                        @Html.EditorFor(model => model.SecuritySettings.DefaultLogonDomain, new { htmlAttributes = new { @class = "setting-input-text", placeholder = "Enter role name" } })
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 3: Global permissions (Matching Reference Photo 1) -->
+        <div class="settings-section-block">
+            <h3 class="settings-section-title">Global permissions</h3>
+            <div class="settings-card">
+                <!-- Priority -->
+                <div class="setting-row">
+                    <label class="setting-label">Priority</label>
+                    <div class="setting-content">
+                        <label class="custom-checkbox-wrap">
+                            @Html.CheckBoxFor(model => model.Permissions.AllowInternalUsersToEditPriority)
+                            <span class="custom-checkbox-mark"></span>
+                            <span class="custom-checkbox-text">Allow users to edit priority?</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Tags -->
+                <div class="setting-row">
+                    <label class="setting-label">Tags</label>
+                    <div class="setting-content">
+                        <label class="custom-checkbox-wrap">
+                            @Html.CheckBoxFor(model => model.Permissions.AllowInternalUsersToEditTags)
+                            <span class="custom-checkbox-mark"></span>
+                            <span class="custom-checkbox-text">Allow users to edit tags?</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Owner -->
+                <div class="setting-row">
+                    <label class="setting-label">Owner</label>
+                    <div class="setting-content">
+                        <label class="custom-checkbox-wrap">
+                            @Html.CheckBoxFor(model => model.Permissions.AllowInternalUsersToSetOwner)
+                            <span class="custom-checkbox-mark"></span>
+                            <span class="custom-checkbox-text">Allow internal users to set or change the ticket owner?</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Assigned To -->
+                <div class="setting-row">
+                    <label class="setting-label">Assigned To</label>
+                    <div class="setting-content">
+                        <label class="custom-checkbox-wrap">
+                            @Html.CheckBoxFor(model => model.Permissions.AllowInternalUsersToSetAssigned)
+                            <span class="custom-checkbox-mark"></span>
+                            <span class="custom-checkbox-text">Allow internal users to set the assigned to field (new ticket creation only)?</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 4: General settings (Matching Reference Photo 1) -->
+        <div class="settings-section-block">
+            <h3 class="settings-section-title">General settings</h3>
+            <div class="settings-card">
+                <!-- Text Editor -->
+                <div class="setting-row">
+                    <label class="setting-label">Text Editor</label>
+                    <div class="setting-content">
+                        <div class="custom-radio-group">
+                            <label class="custom-radio-wrap">
+                                @Html.RadioButton("DefaultTextEditorType", "summernote", (Model.ClientSettings.GetDefaultTextEditorType() == "summernote"), new { id = "IsSummernote" })
+                                <span class="custom-radio-mark"></span>
+                                <span class="custom-radio-text">Summernote (HTML Editor)</span>
+                            </label>
+                            <label class="custom-radio-wrap">
+                                @Html.RadioButton("DefaultTextEditorType", "pagedown", (Model.ClientSettings.GetDefaultTextEditorType() == "pagedown"), new { id = "IsPagedown" })
+                                <span class="custom-radio-mark"></span>
+                                <span class="custom-radio-text">Pagedown (Markdown Editor)</span>
+                            </label>
+                        </div>
+                        <div class="settings-editor-help">
+                            <p>Ticketdesk includes two choices for rich text editing.</p>
+                            <p>Ticketdesk will sanitize HTML content from either editor to help prevent script injection attacks. The Markdown editor is recommended, but for less technical users an HTML based editor may be more intuitive.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        </div>
+    }
+</main>
+
+@section scripts {
+    @Scripts.Render("~/bundles/select2")
+    @Scripts.Render("~/bundles/select2_locale_" + CultureHelper.GetCurrentCulture())
+    @Scripts.Render("~/bundles/application-settings")
+
+    <script type="text/javascript">
+        $(document).ready(function () {
+            if (window.applicationSettings && window.applicationSettings.activate) {
+                window.applicationSettings.activate(null);
+            }
+
+            // Real-time client-side search filter across application settings rows
+            $("#txtSettingsSearch").on("keyup input", function () {
+                var query = $.trim($(this).val()).toLowerCase();
+                if (!query) {
+                    $(".setting-row").show();
+                    $(".settings-section-block").show();
+                    return;
+                }
+                $(".settings-section-block").each(function () {
+                    var $block = $(this);
+                    var matchingRowsInBlock = 0;
+                    $block.find(".setting-row").each(function () {
+                        var rowText = $(this).text().toLowerCase();
+                        if (rowText.indexOf(query) !== -1) {
+                            $(this).show();
+                            matchingRowsInBlock++;
+                        } else {
+                            $(this).hide();
+                        }
+                    });
+                    if (matchingRowsInBlock > 0) {
+                        $block.show();
+                    } else {
+                        $block.hide();
+                    }
+                });
+            });
+        });
+    </script>
+}

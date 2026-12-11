@@ -1,0 +1,386 @@
+/* Screen Capture & Annotation Editor Modal Styles */
+.screen-capture-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(15, 23, 42, 0.75);
+    backdrop-filter: blur(4px);
+    z-index: 100200 !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.screen-capture-modal-container {
+    background: #ffffff;
+    border-radius: 14px;
+    width: 95vw;
+    max-width: 1200px;
+    height: 90vh;
+    max-height: 850px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+}
+
+.screen-capture-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    border-bottom: 1px solid #E2E8F0;
+    background: #F8FAFC;
+}
+
+.sc-header-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #0F172A;
+}
+
+.sc-close-btn {
+    background: transparent;
+    border: none;
+    font-size: 24px;
+    line-height: 1;
+    color: #64748B;
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 2px 8px;
+    transition: all 0.15s ease;
+}
+
+.sc-close-btn:hover {
+    color: #EF4444;
+    background: #FEE2E2;
+}
+
+/* Annotation Toolbar */
+.screen-capture-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: #FFFFFF;
+    border-bottom: 1px solid #E2E8F0;
+    flex-wrap: wrap;
+}
+
+.sc-tool-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.sc-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    background: #FFFFFF;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.sc-tool-btn:hover {
+    background: #F1F5F9;
+    border-color: #CBD5E1;
+    color: #0F172A;
+}
+
+.sc-tool-btn.active {
+    background: #EFF6FF !important;
+    border-color: #3B82F6 !important;
+    color: #2563EB !important;
+    font-weight: 600 !important;
+}
+
+.sc-divider {
+    width: 1px;
+    height: 22px;
+    background: #E2E8F0;
+    margin: 0 4px;
+}
+
+.sc-color-picker-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    cursor: pointer;
+}
+
+.sc-color-circle {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+
+.sc-color-picker-wrap input[type="color"] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.sc-select {
+    height: 32px;
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    color: #334155;
+    background: #FFFFFF;
+    outline: none;
+    cursor: pointer;
+}
+
+.sc-btn-icon-only {
+    padding: 6px 8px !important;
+}
+
+.sc-zoom-group {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 2px 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.sc-zoom-group .sc-tool-btn {
+    border: none !important;
+    background: transparent !important;
+    padding: 4px 6px !important;
+    font-size: 12px;
+}
+
+.sc-zoom-group .sc-tool-btn:hover {
+    background: #E2E8F0 !important;
+    color: #0F172A !important;
+}
+
+.sc-zoom-level-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    min-width: 42px;
+    text-align: center;
+    user-select: none;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+    transition: background 0.15s ease;
+}
+
+.sc-zoom-level-label:hover {
+    background: #E2E8F0;
+    color: #1E293B;
+}
+
+/* Canvas Area */
+.screen-capture-canvas-wrapper {
+    flex: 1;
+    background: #0F172A;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    position: relative;
+    user-select: none;
+}
+
+.sc-canvas-inner-wrap {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    max-height: 100%;
+    transform-origin: center center;
+    transition: transform 0.08s ease-out;
+}
+
+#scDrawCanvas {
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+    cursor: crosshair;
+    background: #FFFFFF;
+    display: block;
+}
+
+/* Arrow Comment Popover Box */
+.sc-arrow-comment-box {
+    position: absolute;
+    background: #FFFFFF;
+    border: 1.5px solid #2563EB;
+    border-radius: 8px;
+    padding: 6px 8px;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.35);
+    z-index: 100;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    animation: scFadePop 0.15s ease-out;
+}
+
+@keyframes scFadePop {
+    from {
+        opacity: 0;
+        transform: scale(0.92);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.sc-arrow-comment-box textarea {
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    height: 48px;
+    font-size: 13px;
+    padding: 6px 8px;
+    color: #0F172A;
+    outline: none;
+    width: 220px;
+    resize: none;
+    font-family: inherit;
+    line-height: 1.35;
+}
+
+.sc-arrow-comment-box textarea:focus {
+    border-color: #2563EB;
+}
+
+.sc-arrow-comment-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sc-arrow-comment-box button {
+    height: 22px;
+    border-radius: 4px;
+    border: none;
+    cursor: pointer;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 6px;
+    line-height: 1;
+    transition: all 0.12s ease;
+}
+
+#btnSaveArrowComment {
+    background: #2563EB;
+    color: #FFFFFF;
+}
+
+#btnSaveArrowComment:hover {
+    background: #1D4ED8;
+}
+
+#btnCancelArrowComment {
+    background: #F1F5F9;
+    color: #64748B;
+    font-size: 15px;
+}
+
+#btnCancelArrowComment:hover {
+    background: #FEE2E2;
+    color: #EF4444;
+}
+
+/* Footer */
+.screen-capture-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+    border-top: 1px solid #E2E8F0;
+    background: #F8FAFC;
+}
+
+.sc-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #475569;
+    cursor: pointer;
+    user-select: none;
+    margin: 0;
+}
+
+.sc-checkbox-label input {
+    cursor: pointer;
+    width: 15px;
+    height: 15px;
+}
+
+.sc-footer-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sc-btn-cancel {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid #E2E8F0;
+    background: #FFFFFF;
+    color: #475569;
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.sc-btn-cancel:hover {
+    background: #F1F5F9;
+    color: #0F172A;
+}
+
+.sc-btn-insert {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 18px;
+    border-radius: 8px;
+    border: none;
+    background: #2563EB;
+    color: #FFFFFF;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
+}
+
+.sc-btn-insert:hover {
+    background: #1D4ED8;
+}

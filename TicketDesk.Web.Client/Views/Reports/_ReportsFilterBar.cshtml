@@ -1,0 +1,1424 @@
+@using TicketDesk.Localization.Views.TicketCenter
+@using TicketDesk.Web.Client.Models
+@using TicketDesk.Web.Identity
+@using Microsoft.AspNet.Identity
+@model TicketDesk.Web.Client.Models.TicketCenterListViewModel
+@{
+    var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+    var currentUserId = User.Identity.IsAuthenticated ? User.Identity.GetUserId() : null;
+    bool canSearch = currentUserId != null && (User.IsInRole("TdAdministrators") || User.IsInRole("Admin") || tdAccountManager.HasPermission(currentUserId, "search", "Index", true) || tdAccountManager.HasPermission(currentUserId, "search", "index", true));
+
+    // Resolve current DateType filter
+    var dateTypeFilter = Model.CurrentListSetting != null && Model.CurrentListSetting.FilterColumns != null 
+        ? Model.CurrentListSetting.FilterColumns.FirstOrDefault(fc => fc.ColumnName == "DateType") 
+        : null;
+    string selectedDateType = dateTypeFilter != null && dateTypeFilter.ColumnValue != null && !string.IsNullOrWhiteSpace(dateTypeFilter.ColumnValue.ToString())
+        ? dateTypeFilter.ColumnValue.ToString()
+        : "CreatedDate";
+
+    string selectedDateTypeText = "Created Date";
+    if (selectedDateType.Equals("ApprovedDate", StringComparison.OrdinalIgnoreCase))
+    {
+        selectedDateTypeText = "Approved Date";
+    }
+    else if (selectedDateType.Equals("LiveDate", StringComparison.OrdinalIgnoreCase))
+    {
+        selectedDateTypeText = "Live Date";
+    }
+
+    // Resolve current ReportDateRange filter (Default Last 7 Days)
+    var rToday = DateTime.Today;
+    var rSevenDaysAgo = rToday.AddDays(-6);
+    var default7DaysRange = rSevenDaysAgo.ToString("yyyy-MM-dd") + " - " + rToday.ToString("yyyy-MM-dd");
+    var reportDateRangeFilter = Model.CurrentListSetting != null && Model.CurrentListSetting.FilterColumns != null 
+        ? Model.CurrentListSetting.FilterColumns.FirstOrDefault(fc => fc.ColumnName == "ReportDateRange") 
+        : null;
+    string selectedReportDateRange = reportDateRangeFilter != null && reportDateRangeFilter.ColumnValue != null && !string.IsNullOrWhiteSpace(reportDateRangeFilter.ColumnValue.ToString()) && reportDateRangeFilter.ColumnValue.ToString() != (rToday.ToString("yyyy-MM-dd") + " - " + rToday.ToString("yyyy-MM-dd"))
+        ? reportDateRangeFilter.ColumnValue.ToString()
+        : default7DaysRange;
+}
+
+<link rel="stylesheet" type="text/css" href="~/date-picker/css/date-picker.css" />
+<script type="text/javascript" src="~/date-picker/js/date-picker.js"></script>
+
+<style>
+    .filter-bar-container {
+        display: flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: 6px;
+        width: 100%;
+        margin-bottom: 14px;
+    }
+
+    .page-breadcrumb {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        color: #64748b;
+        margin-right: 2px;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+    .page-breadcrumb a {
+        color: #475467;
+        text-decoration: none;
+        font-weight: 500;
+    }
+    .page-breadcrumb a:hover {
+        color: #3B7DFD;
+    }
+    .page-breadcrumb .bc-sep {
+        color: #94A3B8;
+    }
+    .page-breadcrumb .bc-current {
+        background: rgba(59, 125, 253, 0.06);
+        color: var(--theme-color, #3B7DFD);
+        font-size: 14px;
+        font-weight: 600;
+        padding: 5px 9px;
+        border-radius: 6px;
+    }
+
+    .filter-right-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: nowrap;
+        margin-left: auto;
+    }
+
+    .filter-item-group {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+    }
+
+    .filter-multiselect-btn,
+    .filter-multiselect-btn:active,
+    .filter-multiselect-btn:focus,
+    .filter-multiselect-btn.active,
+    .open > .filter-multiselect-btn,
+    .top-project-dropdown-wrapper.open #topProjectDropdownBtn,
+    #topProjectDropdownBtn:active,
+    #topProjectDropdownBtn:focus,
+    #dateTypeDropdownBtn:active,
+    #dateTypeDropdownBtn:focus {
+        height: 36px !important;
+        box-sizing: border-box !important;
+        padding: 0 10px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        line-height: normal !important;
+        margin: 0 !important;
+        background-color: #ffffff !important;
+        background: #ffffff !important;
+        color: #1e293b !important;
+        border: 1px solid var(--border-color, #E2E8F0) !important;
+        border-radius: 8px !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+        outline: none !important;
+    }
+    .filter-multiselect-btn:hover,
+    .top-project-dropdown-wrapper.open #topProjectDropdownBtn:hover,
+    #topProjectDropdownBtn:hover,
+    #dateTypeDropdownBtn:hover {
+        background-color: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+
+    .filter-prefix {
+        font-weight: 400;
+        font-size: 13px;
+        color: #64748b;
+    }
+    .filter-val-text {
+        font-weight: 500;
+        font-size: 13px;
+        color: #0f172a;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* Date Type Custom Dropdown */
+    .date-type-dropdown-wrapper {
+        position: relative;
+        display: inline-block;
+    }
+    .date-type-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        min-width: 170px;
+        background: #ffffff;
+        border: 1px solid var(--border-color, #E2E8F0);
+        border-radius: 10px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+        z-index: 1060;
+        padding: 6px;
+    }
+    .date-type-dropdown-wrapper.open > .date-type-menu {
+        display: block !important;
+        visibility: visible !important;
+    }
+    .date-type-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #475569;
+        border-radius: 6px;
+        cursor: pointer;
+        user-select: none;
+        transition: all 0.12s ease-in-out;
+    }
+    .date-type-item:hover {
+        background-color: #f8fafc !important;
+        color: #0f172a;
+    }
+    .date-type-item.active {
+        background-color: rgba(59, 125, 253, 0.08) !important;
+        color: #3B7DFD !important;
+        font-weight: 600 !important;
+    }
+
+    /* Date Range Input Wrapper & Field */
+    #reportDateInputWrapper {
+        position: relative !important;
+        min-width: 250px !important;
+        width: 250px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+    }
+    #reportDateInputWrapper .date-input-field {
+        height: 36px !important;
+        background-color: #ffffff !important;
+        border: 1px solid var(--border-color, #E2E8F0) !important;
+        border-radius: 8px !important;
+        padding-left: 36px !important;
+        padding-right: 32px !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        color: #0f172a !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        cursor: pointer !important;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.02) !important;
+        outline: none !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        line-height: normal !important;
+    }
+    #reportDateInputWrapper .date-input-field:hover {
+        border-color: #cbd5e1 !important;
+        background-color: #f8fafc !important;
+    }
+    #reportDateInputWrapper .date-input-field:focus,
+    #reportDateInputWrapper .date-input-field.active {
+        border-color: #3B7DFD !important;
+        box-shadow: 0 0 0 2px rgba(59, 125, 253, 0.15) !important;
+    }
+    #reportDateInputWrapper .input-icon {
+        position: absolute !important;
+        left: 10px !important;
+        top: 50% !important;
+        transform: translateY(-50%) !important;
+        pointer-events: none !important;
+        color: #64748b !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        z-index: 5 !important;
+    }
+    #reportDateInputWrapper .input-icon svg {
+        width: 16px !important;
+        height: 16px !important;
+        stroke: currentColor !important;
+        stroke-width: 1.8 !important;
+        fill: none !important;
+    }
+    #reportDateInputWrapper .input-chevron {
+        position: absolute !important;
+        right: 10px !important;
+        top: 50% !important;
+        transform: translateY(-50%) !important;
+        pointer-events: none !important;
+        color: #64748b !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        z-index: 5 !important;
+    }
+    #reportDateInputWrapper .input-chevron svg {
+        width: 14px !important;
+        height: 14px !important;
+        stroke: currentColor !important;
+        stroke-width: 2.2 !important;
+        fill: none !important;
+    }
+    #reportDateInputWrapper .date-picker-dropdown {
+        left: 0 !important;
+        right: auto !important;
+    }
+
+    /* Project Menu */
+    .top-project-dropdown-wrapper {
+        position: relative;
+        display: inline-block;
+    }
+    .top-project-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        min-width: 220px;
+        max-width: 280px;
+        background: #ffffff;
+        border: 1px solid var(--border-color, #E2E8F0);
+        border-radius: 12px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+        z-index: 1060;
+        padding: 10px;
+    }
+    .top-project-dropdown-wrapper.open > .top-project-menu {
+        display: block !important;
+        visibility: visible !important;
+    }
+    .top-proj-items-scroll::-webkit-scrollbar {
+        width: 6px;
+    }
+    .top-proj-items-scroll::-webkit-scrollbar-thumb {
+        background-color: #94a3b8;
+        border-radius: 6px;
+    }
+
+    .top-project-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 10px;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: #475569;
+        border-radius: 8px;
+        margin-bottom: 2px;
+        cursor: pointer;
+        user-select: none;
+        transition: all 0.12s ease-in-out;
+    }
+    .top-project-item:hover {
+        background-color: #f8fafc !important;
+        color: #0f172a;
+    }
+
+    mark.report-search-highlight {
+        background-color: #FEF08A !important;
+        color: #0F172A !important;
+        font-weight: 600 !important;
+        padding: 1px 4px !important;
+        border-radius: 4px !important;
+    }
+    .top-project-item:has(input:checked) {
+        background-color: #f1f0ff;
+    }
+    .top-project-item input[type="checkbox"] {
+        appearance: none;
+        -webkit-appearance: none;
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid #94A3B8;
+        border-radius: 5px;
+        outline: none;
+        cursor: pointer;
+        background-color: #ffffff;
+        display: inline-grid;
+        place-content: center;
+        margin: 0;
+        flex-shrink: 0;
+        transition: all 0.12s ease-in-out;
+    }
+    .top-project-item input[type="checkbox"]:checked {
+        background-color: #3B7DFD;
+        border-color: #3B7DFD;
+    }
+    .top-project-item input[type="checkbox"]:checked::before {
+        content: "";
+        width: 10px;
+        height: 5.5px;
+        border-left: 2.2px solid #ffffff;
+        border-bottom: 2.2px solid #ffffff;
+        border-radius: 1px;
+        transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+
+    /* Actions Right */
+    .filter-actions-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .btn-icon-square {
+        width: 36px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: #ffffff;
+        border: 1px solid var(--border-color, #E2E8F0);
+        border-radius: 8px;
+        color: #475569;
+        cursor: pointer;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+        transition: all 0.15s ease-in-out;
+        padding: 0;
+    }
+    .btn-icon-square:hover {
+        background-color: #f8fafc;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    /* Expandable Search Box matching Reports Theme */
+    .report-search-box-wrap {
+        display: inline-flex;
+        align-items: center;
+        position: relative;
+    }
+    .ticket-search-box {
+        display: inline-flex;
+        align-items: center;
+        background: #ffffff;
+        border: 1px solid var(--border-color, #E2E8F0);
+        border-radius: 8px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+        transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+        overflow: hidden;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        box-sizing: border-box;
+        cursor: pointer;
+        position: relative;
+    }
+    .ticket-search-box:hover {
+        background-color: #f8fafc;
+        border-color: #cbd5e1;
+    }
+    .ticket-search-box.open,
+    .ticket-search-box.open:hover,
+    .ticket-search-box.open:focus-within {
+        width: 160px;
+        background-color: #ffffff !important;
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+        outline: none !important;
+        cursor: default;
+    }
+    .ticket-search-box .search-icon-btn {
+        width: 32px;
+        height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: #64748b;
+        background: transparent;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        outline: none;
+        transition: color 0.15s ease;
+    }
+    .ticket-search-box:hover .search-icon-btn,
+    .ticket-search-box.open .search-icon-btn {
+        color: #64748b;
+    }
+    #reportSearchInput,
+    #reportSearchInput:focus,
+    #reportSearchInput:active,
+    #reportSearchInput:hover,
+    .ticket-search-box input,
+    .ticket-search-box input:focus,
+    .ticket-search-box input:active,
+    .ticket-search-box input:hover,
+    .ticket-search-box.open input,
+    .ticket-search-box.open input:focus,
+    .ticket-search-box.open input:active,
+    .ticket-search-box.open input:hover {
+        border: none !important;
+        outline: none !important;
+        outline-width: 0 !important;
+        outline-style: none !important;
+        outline-color: transparent !important;
+        box-shadow: none !important;
+        -webkit-box-shadow: none !important;
+        -moz-box-shadow: none !important;
+        -webkit-appearance: none !important;
+        -moz-appearance: none !important;
+        appearance: none !important;
+        border-radius: 0 !important;
+        background-color: transparent !important;
+        background: transparent !important;
+    }
+    .ticket-search-box input {
+        width: 0;
+        opacity: 0;
+        font-size: 13px !important;
+        color: #0F172A !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease;
+        pointer-events: none;
+    }
+    .ticket-search-box input::placeholder {
+        color: #94a3b8;
+        font-size: 12.5px;
+    }
+    .ticket-search-box .search-clear-btn {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border: none;
+        background: transparent;
+        color: #94a3b8;
+        cursor: pointer;
+        padding: 0;
+        border-radius: 50%;
+        margin-right: 4px;
+        flex-shrink: 0;
+        transition: all 0.12s ease;
+    }
+    .ticket-search-box .search-clear-btn:hover {
+        color: #64748b;
+        background-color: #f1f5f9;
+    }
+    .ticket-search-box.open input,
+    .ticket-search-box.open input:focus,
+    .ticket-search-box.open input:active,
+    .ticket-search-box.open input:hover {
+        width: 100%;
+        opacity: 1;
+        pointer-events: auto;
+        padding: 0 4px 0 2px !important;
+    }
+    .ticket-search-box.open .search-clear-btn {
+        display: inline-flex;
+    }
+
+    /* Hide Export Excel button when search box is open, active, or input is focused */
+    .filter-actions-right:has(.ticket-search-box.open) #btnExportReportsExcel,
+    .filter-actions-right:has(#reportSearchInput:focus) #btnExportReportsExcel,
+    .filter-actions-right.search-open #btnExportReportsExcel {
+        display: none !important;
+    }
+
+    /* Export Excel Button in Navbar Theme */
+    .btn-export-excel-action {
+        height: 36px;
+        padding: 0 16px;
+        border-radius: 8px;
+        background: #3B7DFD;
+        color: #ffffff !important;
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none !important;
+        border: none !important;
+        cursor: pointer;
+        box-shadow: 0 2px 4px rgba(59, 125, 253, 0.25);
+        transition: all 0.2s ease-in-out;
+    }
+    .btn-export-excel-action:hover {
+        background-color: #2563eb;
+        color: #ffffff !important;
+        box-shadow: 0 4px 8px rgba(59, 125, 253, 0.35);
+    }
+</style>
+
+<div class="collapse navbar-collapse" id="filterbar-collapse" style="padding: 0; display: block !important;">
+    @using (Html.BeginForm("FilterList", "Reports", new { page = (int?)null }, FormMethod.Post, new { id = "filterForm", role = "form" }))
+    {
+        <input type="hidden" id="filterPageSizeHidden" name="pageSize" value="@(Model.CurrentListSetting != null && Model.CurrentListSetting.ItemsPerPage > 0 ? Model.CurrentListSetting.ItemsPerPage : (Model.Tickets != null ? Model.Tickets.PageSize : 12))" />
+
+        <div class="filter-bar-container">
+            <!-- 1. Breadcrumb -->
+            <div class="page-breadcrumb">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                    <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+                <span class="bc-sep">></span>
+                <span class="bc-current">Reports</span>
+            </div>
+
+            <!-- Right-aligned Filters & Actions Group -->
+            <div class="filter-right-group">
+                <!-- 2. Status Filter -->
+                <div class="filter-item-group">
+                    @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                        InputName = "TicketStatus",
+                        LabelText = "Status",
+                        Items = Model.FilterBar.TicketStatusSelectList,
+                        SelectedValues = Model.FilterBar.SelectedTicketStatuses,
+                        IsDisabled = false,
+                        AllOptionValue = "Any",
+                        AllOptionText = "All Status"
+                    })
+                </div>
+
+                <!-- 3. Priority Filter
+                <div class="filter-item-group">
+                    @{
+                        var priorityList = new List<SelectListItem>
+                        {
+                            new SelectListItem { Value = "Any", Text = "All Priorities" },
+                            new SelectListItem { Value = "Low", Text = "Low" },
+                            new SelectListItem { Value = "Medium", Text = "Medium" },
+                            new SelectListItem { Value = "High", Text = "High" },
+                            new SelectListItem { Value = "Urgent", Text = "Urgent" }
+                        };
+                        var selectedPriorities = new List<string>();
+                        var pCol = Model.CurrentListSetting != null && Model.CurrentListSetting.FilterColumns != null 
+                            ? Model.CurrentListSetting.FilterColumns.FirstOrDefault(fc => fc.ColumnName == "Priority") 
+                            : null;
+                        if (pCol != null && pCol.ColumnValue != null)
+                        {
+                            selectedPriorities = pCol.ColumnValue.ToString().Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToList();
+                        }
+                    }
+                    @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                        InputName = "Priority",
+                        LabelText = "Priority",
+                        Items = priorityList,
+                        SelectedValues = selectedPriorities,
+                        IsDisabled = false,
+                        AllOptionValue = "Any",
+                        AllOptionText = "All Priorities"
+                    })
+                </div> -->
+
+                <!-- 4. Category Filter -->
+                <div class="filter-item-group">
+                    @{
+                        var categoryList = new List<SelectListItem>
+                        {
+                            new SelectListItem { Value = "ALL", Text = "All Category" }
+                        };
+                        categoryList.AddRange(Model.GetCategoryList());
+                    }
+                    @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                        InputName = "category",
+                        LabelText = "Category",
+                        Items = categoryList,
+                        SelectedValues = Model.FilterBar.SelectedCategories,
+                        IsDisabled = false,
+                        AllOptionValue = "ALL",
+                        AllOptionText = "All Category"
+                    })
+                </div>
+
+                <!-- 5. Owner Filter -->
+                <div class="filter-item-group">
+                    @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                        InputName = "Owner",
+                        LabelText = "Owner",
+                        Items = Model.FilterBar.SubmittersSelectList,
+                        SelectedValues = Model.FilterBar.SelectedOwners,
+                        IsDisabled = false,
+                        AllOptionValue = "anyone",
+                        AllOptionText = "Anyone"
+                    })
+                </div>
+
+                <!-- 6. Assign Filter -->
+                <div class="filter-item-group">
+                    @Html.Partial("_FilterMultiSelect", new FilterMultiSelectModel {
+                        InputName = "AssignedTo",
+                        LabelText = "Assign",
+                        Items = Model.FilterBar.AssignedToSelectList,
+                        SelectedValues = Model.FilterBar.SelectedAssignedTos,
+                        IsDisabled = false,
+                        AllOptionValue = "anyone",
+                        AllOptionText = "All Assign"
+                    })
+                </div>
+
+                <!-- 7. Date Type Filter Dropdown (Created Date, Approved Date, Live Date) -->
+                <div class="filter-item-group">
+                    <input type="hidden" id="hidden_dateType" name="dateType" value="@selectedDateType" />
+                    <div class="date-type-dropdown-wrapper filter-multiselect-container" id="container_DateType">
+                        <button class="btn btn-default filter-multiselect-btn" type="button" id="dateTypeDropdownBtn">
+                            <span>
+                                <span class="filter-prefix">Date Type: </span><span class="filter-val-text" id="dateTypeSelectedVal">@selectedDateTypeText</span>
+                            </span>
+                            <i class="fa fa-angle-down" style="color: #64748b; font-size: 13px; margin-left: 4px; font-weight: 600;"></i>
+                        </button>
+                        <div class="date-type-menu">
+                            <div class="date-type-item @(selectedDateType == "CreatedDate" ? "active" : "")" data-val="CreatedDate" data-text="Created Date">
+                                <i class="fa fa-calendar-plus-o" style="width: 16px;"></i> Created Date
+                            </div>
+                            <div class="date-type-item @(selectedDateType == "ApprovedDate" ? "active" : "")" data-val="ApprovedDate" data-text="Approved Date">
+                                <i class="fa fa-calendar-check-o" style="width: 16px;"></i> Approved Date
+                            </div>
+                            <div class="date-type-item @(selectedDateType == "LiveDate" ? "active" : "")" data-val="LiveDate" data-text="Live Date">
+                                <i class="fa fa-calendar" style="width: 16px;"></i> Live Date
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 8. Date Range Picker (Default Today) -->
+                <div class="filter-item-group">
+                    <div id="reportDateInputWrapper" class="date-input-wrapper" style="position: relative; min-width: 255px; width: 255px;">
+                        <input type="text" id="reportDateRange" name="reportDateRange" value="@selectedReportDateRange" class="date-input-field no-custom-datepicker" placeholder="Select date range..." readonly />
+                    </div>
+                </div>
+
+                <!-- 9. Project Filter Dropdown -->
+                <div class="filter-item-group">
+                    <div class="top-project-dropdown-wrapper filter-multiselect-container" id="container_TopProject">
+                        <button class="btn btn-default filter-multiselect-btn" type="button" id="topProjectDropdownBtn">
+                            <span>
+                                <span class="filter-prefix">Project: </span><span class="filter-val-text" id="topProjectSelectedVal">@(Model.SelectedProjectsTitle ?? "All Project")</span>
+                            </span>
+                            <i class="fa fa-angle-down" style="color: #64748b; font-size: 13px; margin-left: 4px; font-weight: 600;"></i>
+                        </button>
+                        <div class="top-project-menu">
+                            <div style="position: relative; margin-bottom: 8px;">
+                                <i class="fa fa-search" style="position: absolute; left: 12px; top: 11px; color: #94a3b8; font-size: 13px; z-index: 10; pointer-events: none;"></i>
+                                <input type="text" class="form-control input-sm txt-proj-search" placeholder="Search..." style="font-size: 13px; height: 34px; padding: 6px 12px 6px 32px !important; border-radius: 8px; border: 1px solid var(--border-color, #E2E8F0); color: #1e293b; width: 100%; box-shadow: none;" />
+                            </div>
+                            <div class="top-project-item checkbox-item" id="top_proj_item_all" style="margin-bottom: 4px;">
+                                <input type="checkbox" class="chk-top-proj-all" id="chk_top_proj_all" @(Model.IsAllProjectsSelected ? "checked=\"checked\"" : "") />
+                                <label for="chk_top_proj_all">All Project</label>
+                            </div>
+                            <div class="top-proj-items-scroll" style="max-height: 220px; overflow-y: auto; overflow-x: hidden; padding-right: 2px;">
+                                @if (Model.AllowedProjects != null)
+                                {
+                                    foreach (var proj in Model.AllowedProjects)
+                                    {
+                                        bool isChecked = Model.IsAllProjectsSelected || (Model.SelectedProjectIds != null && !Model.SelectedProjectIds.Contains(-1) && Model.SelectedProjectIds.Contains(proj.ProjectId));
+                                        var itemId = "chk_top_proj_" + proj.ProjectId;
+                                        <div class="top-project-item checkbox-item">
+                                            <input type="checkbox" class="chk-top-proj-item" id="@itemId" data-id="@proj.ProjectId" data-val="@proj.ProjectName" @(isChecked ? "checked=\"checked\"" : "") />
+                                            <label for="@itemId" style="margin: 0; font-weight: 500; cursor: pointer; color: #1e293b;">@proj.ProjectName</label>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 10. Actions: Reset Filters, Search Box, Export Excel Button -->
+                <div class="filter-actions-right">
+                    <!-- Reset Filters Button -->
+                    <button type="button" class="btn-icon-square" title="Reset Filters" onclick="resetReportFilters(); return false;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 14 14" fill="none">
+                            <path d="M3.5 6.49998C3.5 5.57173 3.86875 4.68149 4.52513 4.02511C5.1815 3.36873 6.07174 2.99998 7 2.99998C7.97846 3.00366 8.91762 3.38546 9.62111 4.06554L10.5 4.94443M8.55556 4.94443H10.5V2.99998M10.5 7.44444C10.5 8.3727 10.1313 9.26294 9.47487 9.91932C8.8185 10.5757 7.92826 10.9444 7 10.9444C6.02154 10.9408 5.08238 10.559 4.37889 9.87889L3.5 9M3.5 10.9444V9H5.44444" stroke="#475569" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                    </button>
+
+                    <!-- Expandable Search Box (Smooth animation on click, navigates to search page on enter) -->
+                    <div class="report-search-box-wrap">
+                        <div class="ticket-search-box" id="reportSearchBoxContainer">
+                            <button type="button" class="search-icon-btn" id="btnReportSearchToggle" title="Search Tickets">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="11" cy="11" r="8"></circle>
+                                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                                </svg>
+                            </button>
+                            <input type="text" id="reportSearchInput" placeholder="Search tickets..." autocomplete="off" />
+                            <button type="button" class="search-clear-btn" id="btnReportSearchClear" title="Clear">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Export Excel Button in Theme -->
+                    <button type="button" class="btn-export-excel-action" id="btnExportReportsExcel" title="Export Tickets to Excel">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>Export Excel</span>
+                    </button>
+                </div>
+            </div>
+
+            <input type="submit" value="filter" id="filterSubmitButton" style="display: none;" />
+        </div>
+    }
+</div>
+
+<!-- Export Project Selection Modal Dialog -->
+<div class="export-proj-modal-backdrop" id="exportProjModal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(15, 23, 42, 0.45); z-index: 1070; align-items: center; justify-content: center;">
+    <div class="export-proj-modal-card" style="background: #ffffff; border-radius: 14px; width: 100%; max-width: 440px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); overflow: hidden;">
+        <div class="export-proj-modal-header" style="display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #E2E8F0;">
+            <h4 style="margin: 0; font-size: 16px; font-weight: 600; color: #0F172A;">Select Projects to Export</h4>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <button type="button" class="btn-export-excel-action" id="btnSubmitExportModal" style="height: 32px; padding: 0 12px; font-size: 12px;">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    Export
+                </button>
+                <button type="button" id="btnCloseExportModal" style="background: none; border: none; font-size: 20px; color: #64748B; cursor: pointer; line-height: 1;">&times;</button>
+            </div>
+        </div>
+        <div style="padding: 16px 20px;">
+            <div style="position: relative; margin-bottom: 10px;">
+                <i class="fa fa-search" style="position: absolute; left: 12px; top: 11px; color: #94a3b8; font-size: 13px; z-index: 10; pointer-events: none;"></i>
+                <input type="text" id="txtExportProjSearch" class="form-control input-sm" placeholder="Search projects..." style="font-size: 13px; height: 34px; padding: 6px 12px 6px 32px !important; border-radius: 8px; border: 1px solid #E2E8F0; width: 100%; box-shadow: none;" />
+            </div>
+            <div class="top-project-item checkbox-item" style="margin-bottom: 4px;">
+                <input type="checkbox" id="chk_export_modal_all" checked="checked" />
+                <label for="chk_export_modal_all" style="font-weight: 600;">All Project</label>
+            </div>
+            <div style="max-height: 220px; overflow-y: auto;">
+                @if (Model.AllowedProjects != null)
+                {
+                    foreach (var proj in Model.AllowedProjects)
+                    {
+                        var itemId = "chk_export_p_" + proj.ProjectId;
+                        <div class="top-project-item checkbox-item export-modal-item">
+                            <input type="checkbox" class="chk-export-modal-item" id="@itemId" data-val="@proj.ProjectName" checked="checked" />
+                            <label for="@itemId">@proj.ProjectName</label>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="text/javascript">
+(function () {
+    // 0. Multi-select Dropdown Open/Close & Search Focus
+    $(document).off('click.filterBtn', '.filter-multiselect-btn')
+               .on('click.filterBtn', '.filter-multiselect-btn', function (e) {
+        if ($(this).attr('id') === 'topProjectDropdownBtn' || $(this).attr('id') === 'dateTypeDropdownBtn') {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var $container = $(this).closest('.filter-multiselect-container');
+        var isOpen = $container.hasClass('open');
+        
+        $('.filter-multiselect-container, .date-type-dropdown-wrapper, .top-project-dropdown-wrapper').removeClass('open');
+        if (!isOpen) {
+            $container.find('.txt-filter-search').val('');
+            $container.find('.checkbox-item').show();
+            $container.addClass('open');
+            setTimeout(function () {
+                $container.find('.txt-filter-search').focus();
+            }, 50);
+        }
+    });
+
+    // Multi-select Search
+    $(document).off('keyup input', '.txt-filter-search')
+               .on('keyup input', '.txt-filter-search', function () {
+        var searchVal = $.trim($(this).val()).toLowerCase();
+        var inputName = $(this).data('input');
+        var $menu = $(this).closest('.filter-multiselect-menu');
+        $menu.find('.checkbox-item').not('#item_all_' + inputName).each(function () {
+            var text = $(this).text().toLowerCase();
+            if (text.indexOf(searchVal) !== -1) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    });
+
+    // Prevent menu clicks from closing dropdown
+    $(document).off('click.filterMenu', '.filter-multiselect-menu')
+               .on('click.filterMenu', '.filter-multiselect-menu', function (e) {
+        e.stopPropagation();
+    });
+
+    // Click anywhere on checkbox item row
+    $(document).off('click.itemRow', '.filter-multiselect-menu .checkbox-item')
+               .on('click.itemRow', '.filter-multiselect-menu .checkbox-item', function (e) {
+        if ($(e.target).is('input[type="checkbox"]') || $(e.target).is('label')) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var $chk = $(this).find('input[type="checkbox"]');
+        $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+    });
+
+    // Select All master checkbox
+    $(document).off('change.filterAll', '.chk-filter-all')
+               .on('change.filterAll', '.chk-filter-all', function () {
+        var inputName = $(this).data('input');
+        var isChecked = $(this).is(':checked');
+        var allValue = $(this).data('allval') || 'Any';
+        $('.chk-filter-item-' + inputName).prop('checked', isChecked);
+        updateFilterMultiSelectValue(inputName, allValue, false);
+    });
+
+    // Item checkbox change
+    $(document).off('change.filterItem', '.chk-filter-item')
+               .on('change.filterItem', '.chk-filter-item', function () {
+        var inputName = $(this).data('input');
+        var total = $('.chk-filter-item-' + inputName).length;
+        var checkedCount = $('.chk-filter-item-' + inputName + ':checked').length;
+        var $allChk = $('#chk_all_' + inputName);
+        var allValue = $allChk.data('allval') || 'Any';
+
+        if (total > 0 && checkedCount < total) {
+            $allChk.prop('checked', false);
+        } else if (total > 0 && checkedCount === total) {
+            $allChk.prop('checked', true);
+        }
+
+        updateFilterMultiSelectValue(inputName, allValue, false);
+    });
+
+    // Update Hidden Input Value & Submit Filter
+    window.updateFilterMultiSelectValue = function (name, defaultVal, shouldClose) {
+        var selectedVals = [];
+        var selectedTexts = [];
+        var total = $('.chk-filter-item-' + name).length;
+        var checkedItems = $('.chk-filter-item-' + name + ':checked');
+        var $allChk = $('#chk_all_' + name);
+        var defaultText = $allChk.data('alltext') || defaultVal || '-- All --';
+        var allVal = $allChk.data('allval') || defaultVal || 'Any';
+
+        if ($allChk.is(':checked')) {
+            if (total > 0 && checkedItems.length < total) {
+                $allChk.prop('checked', false);
+            } else {
+                $('.chk-filter-item-' + name).prop('checked', true);
+                $('#hidden_' + name).val(allVal);
+                $('#title_' + name).text(defaultText);
+                if (shouldClose) { $('.filter-multiselect-container').removeClass('open'); }
+                if (typeof submitFilterFormAjax === 'function') { submitFilterFormAjax(); }
+                return;
+            }
+        }
+
+        if (checkedItems.length === 0) {
+            $allChk.prop('checked', false);
+            $('#hidden_' + name).val('none');
+            $('#title_' + name).text('None');
+        } else {
+            $allChk.prop('checked', false);
+            checkedItems.each(function () {
+                selectedVals.push($(this).data('val'));
+                selectedTexts.push($(this).data('text') || $(this).next('label').text().trim());
+            });
+            var valStr = selectedVals.join(',');
+            $('#hidden_' + name).val(valStr);
+
+            if (selectedTexts.length === 1) {
+                $('#title_' + name).text(selectedTexts[0]);
+            } else {
+                $('#title_' + name).text(selectedTexts.length + ' Selected');
+            }
+        }
+
+        if (shouldClose) {
+            $('.filter-multiselect-container').removeClass('open');
+        }
+
+        submitFilterFormAjax();
+    };
+
+    // 1. Toggle Date Type Dropdown
+    $(document).off('click.dateTypeToggle', '#dateTypeDropdownBtn')
+               .on('click.dateTypeToggle', '#dateTypeDropdownBtn', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $wrapper = $('#container_DateType');
+        $('.filter-multiselect-container, .top-project-dropdown-wrapper').not($wrapper).removeClass('open');
+        $wrapper.toggleClass('open');
+    });
+
+    // 2. Select Date Type Item
+    $(document).off('click.dateTypeSelect', '.date-type-item')
+               .on('click.dateTypeSelect', '.date-type-item', function (e) {
+        e.preventDefault();
+        var val = $(this).data('val');
+        var text = $(this).data('text');
+        $('#hidden_dateType').val(val);
+        $('#dateTypeSelectedVal').text(text);
+        $('.date-type-item').removeClass('active');
+        $(this).addClass('active');
+        $('#container_DateType').removeClass('open');
+        submitFilterFormAjax();
+    });
+
+    // 3. Date Range Picker Initialization (DualDatePicker)
+    window.initReportDateRangePicker = function () {
+        var wrapper = $('#reportDateInputWrapper');
+        var el = $('#reportDateRange');
+        if (wrapper.length && el.length && typeof DualDatePicker === 'function') {
+            wrapper.find('.date-picker-dropdown').remove();
+            wrapper.find('.input-icon, .input-chevron').remove();
+
+            var val = el.val();
+            var sDate = new Date();
+            var eDate = new Date();
+
+            if (val) {
+                var parts = val.split(/\s+[\u2014\u2013-]\s+|\s+to\s+|[\u2014\u2013]/);
+                if (parts.length >= 2) {
+                    var parsedStart = new Date(parts[0].trim());
+                    var parsedEnd = new Date(parts[1].trim());
+                    if (!isNaN(parsedStart.getTime())) sDate = parsedStart;
+                    if (!isNaN(parsedEnd.getTime())) eDate = parsedEnd;
+                } else {
+                    var singleParsed = new Date(val.trim());
+                    if (!isNaN(singleParsed.getTime())) {
+                        sDate = singleParsed;
+                        eDate = singleParsed;
+                    }
+                }
+            }
+
+            window.reportDualDatePicker = new DualDatePicker(wrapper[0], {
+                startDate: sDate,
+                endDate: eDate,
+                placeholder: 'Select date range...',
+                todayDate: new Date(),
+                onApply: function (start, end, formattedStr) {
+                    if (start && end) {
+                        var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+                        var sStr = start.getFullYear() + '-' + pad(start.getMonth() + 1) + '-' + pad(start.getDate());
+                        var eStr = end.getFullYear() + '-' + pad(end.getMonth() + 1) + '-' + pad(end.getDate());
+                        var rangeVal = sStr + ' - ' + eStr;
+                        el.val(rangeVal);
+                    } else {
+                        el.val('');
+                    }
+                    submitFilterFormAjax();
+                },
+                onCancel: function () {
+                    var today = new Date();
+                    if (window.reportDualDatePicker) {
+                        window.reportDualDatePicker.setValue(today, today);
+                    }
+                    submitFilterFormAjax();
+                }
+            });
+        }
+    };
+
+    // 4. Toggle Project Dropdown
+    $(document).off('click.topProjectToggle', '#topProjectDropdownBtn')
+               .on('click.topProjectToggle', '#topProjectDropdownBtn', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $wrapper = $('#container_TopProject');
+        $('.filter-multiselect-container, .date-type-dropdown-wrapper').not($wrapper).removeClass('open');
+        $wrapper.toggleClass('open');
+        if ($wrapper.hasClass('open')) {
+            $wrapper.find('.txt-proj-search').focus();
+        }
+    });
+
+    // Prevent top project menu clicks from closing dropdown
+    $(document).off('click.topProjMenu', '.top-project-menu')
+               .on('click.topProjMenu', '.top-project-menu', function (e) {
+        e.stopPropagation();
+    });
+
+    // Click anywhere on top project item row
+    $(document).off('click.topProjItemRow', '.top-project-menu .top-project-item')
+               .on('click.topProjItemRow', '.top-project-menu .top-project-item', function (e) {
+        if ($(e.target).is('input[type="checkbox"]') || $(e.target).is('label')) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var $chk = $(this).find('input[type="checkbox"]');
+        $chk.prop('checked', !$chk.is(':checked')).trigger('change');
+    });
+
+    // 5. Project Multi-select change
+    $(document).off('change.topProjAll', '#chk_top_proj_all')
+               .on('change.topProjAll', '#chk_top_proj_all', function () {
+        var isChecked = $(this).is(':checked');
+        $('.chk-top-proj-item').prop('checked', isChecked);
+        updateTopProjectTitle();
+        persistTopProjectSelection();
+    });
+
+    $(document).off('change.topProjItem', '.chk-top-proj-item')
+               .on('change.topProjItem', '.chk-top-proj-item', function () {
+        var total = $('.chk-top-proj-item').length;
+        var checkedCount = $('.chk-top-proj-item:checked').length;
+        $('#chk_top_proj_all').prop('checked', total > 0 && total === checkedCount);
+        updateTopProjectTitle();
+        persistTopProjectSelection();
+    });
+
+    function updateTopProjectTitle() {
+        var isAllChecked = $('#chk_top_proj_all').is(':checked');
+        var checkedItems = $('.chk-top-proj-item:checked');
+        var total = $('.chk-top-proj-item').length;
+
+        if (isAllChecked || (total > 0 && checkedItems.length === total)) {
+            $('#topProjectSelectedVal').text('All Project');
+        } else if (checkedItems.length === 0) {
+            $('#topProjectSelectedVal').text('None');
+        } else if (checkedItems.length === 1) {
+            $('#topProjectSelectedVal').text(checkedItems.first().data('val'));
+        } else {
+            $('#topProjectSelectedVal').text(checkedItems.length + ' Selected');
+        }
+    }
+
+    function persistTopProjectSelection() {
+        var selectedIds = [];
+        var isAll = $('#chk_top_proj_all').is(':checked');
+        if (!isAll) {
+            $('.chk-top-proj-item:checked').each(function () {
+                var id = $(this).data('id');
+                if (id) selectedIds.push(id);
+            });
+        }
+        var idsParam = isAll ? '' : (selectedIds.length ? selectedIds.join(',') : '-1');
+
+        $.ajax({
+            url: '@Url.Action("SetUserSelectedProjects", "Reports")',
+            type: 'POST',
+            data: { projectIds: idsParam },
+            success: function () {
+                submitFilterFormAjax();
+            }
+        });
+    }
+
+    // 6. Real-time project search filter in dropdown
+    $(document).off('keyup input', '.txt-proj-search')
+               .on('keyup input', '.txt-proj-search', function () {
+        var searchVal = $.trim($(this).val()).toLowerCase();
+        $('.top-project-item').not('#top_proj_item_all').each(function () {
+            var text = $(this).text().toLowerCase();
+            if (text.indexOf(searchVal) !== -1) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    });
+
+    // 7. Reset Filters Handler
+    window.resetReportFilters = function () {
+        $('#ticketList').fadeTo(80, 0.6);
+        $.post('@Url.Action("ResetFilters", "Reports")', function (data) {
+            $('#ticketList').html(data).fadeTo(80, 1.0);
+            if (typeof initReportDateRangePicker === 'function') {
+                initReportDateRangePicker();
+            }
+        });
+    };
+
+    // 8. Submit Filter Form via AJAX
+    $(document).off('submit.filterForm', '#filterForm').on('submit.filterForm', '#filterForm', function (e) {
+        e.preventDefault();
+        window.submitFilterFormAjax();
+        return false;
+    });
+
+    window.submitFilterFormAjax = function () {
+        var $form = $('#filterForm');
+        if (!$form.length) return;
+
+        var pageSizeVal = $('#filterPageSizeHidden').val() || 12;
+        var url = '@Url.Action("FilterList", "Reports", new { page = (int?)null })';
+        var formData = $form.serialize();
+
+        // Preserve open dropdown
+        var $openContainer = $('.filter-multiselect-container.open, .date-type-dropdown-wrapper.open, .top-project-dropdown-wrapper.open');
+        var openDropdownId = $openContainer.length ? $openContainer.attr('id') : null;
+
+        $('#ticketList').fadeTo(80, 0.6);
+
+        $.ajax({
+            url: url,
+            type: 'POST',
+            data: formData,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            success: function (data) {
+                $('#ticketList').html(data).fadeTo(80, 1.0);
+
+                if (openDropdownId) {
+                    var $restoredContainer = $('#' + openDropdownId);
+                    if ($restoredContainer.length) {
+                        $restoredContainer.addClass('open');
+                    }
+                }
+
+                if (typeof ticketCenter !== 'undefined' && ticketCenter.makeClicky) {
+                    ticketCenter.makeClicky();
+                }
+                if (typeof initReportDateRangePicker === 'function') {
+                    initReportDateRangePicker();
+                }
+            },
+            error: function () {
+                $('#ticketList').fadeTo(80, 1.0);
+            }
+        });
+    };
+
+    // 9. Export Excel Button Handler
+    $(document).off('click.exportReportsExcel', '#btnExportReportsExcel')
+               .on('click.exportReportsExcel', '#btnExportReportsExcel', function (e) {
+        e.preventDefault();
+
+        var selectedTopProjects = [];
+        if (!$('#chk_top_proj_all').is(':checked')) {
+            $('.chk-top-proj-item:checked').each(function () {
+                var val = $(this).data('val');
+                if (val) {
+                    selectedTopProjects.push(val);
+                }
+            });
+        }
+
+        if (selectedTopProjects.length > 0) {
+            triggerExportDownload(selectedTopProjects.join(','));
+        } else {
+            $('#exportProjModal').css('display', 'flex').hide().fadeIn(150);
+        }
+    });
+
+    // 10. Export Modal Handlers
+    $(document).off('click.closeExportModal', '#btnCloseExportModal')
+               .on('click.closeExportModal', '#btnCloseExportModal', function () {
+        $('#exportProjModal').fadeOut(150);
+    });
+
+    $(document).off('click.submitExportModal', '#btnSubmitExportModal')
+               .on('click.submitExportModal', '#btnSubmitExportModal', function () {
+        var selectedProjects = [];
+        var isAllSelected = $('#chk_export_modal_all').is(':checked');
+
+        if (!isAllSelected) {
+            $('.chk-export-modal-item:checked').each(function () {
+                var val = $(this).data('val');
+                if (val) {
+                    selectedProjects.push(val);
+                }
+            });
+        }
+
+        var projectNameParam = (!isAllSelected && selectedProjects.length) ? selectedProjects.join(',') : '';
+        triggerExportDownload(projectNameParam);
+        $('#exportProjModal').fadeOut(150);
+    });
+
+    $(document).off('change.exportModalAll', '#chk_export_modal_all')
+               .on('change.exportModalAll', '#chk_export_modal_all', function () {
+        var isChecked = $(this).is(':checked');
+        $('.chk-export-modal-item').prop('checked', isChecked);
+    });
+
+    $(document).off('keyup input', '#txtExportProjSearch')
+               .on('keyup input', '#txtExportProjSearch', function () {
+        var searchVal = $.trim($(this).val()).toLowerCase();
+        $('.export-modal-item').each(function () {
+            var text = $(this).text().toLowerCase();
+            if (text.indexOf(searchVal) !== -1) {
+                $(this).show();
+            } else {
+                $(this).hide();
+            }
+        });
+    });
+
+    // 8.1. Client-side Search & Highlight Handler for Reports Page
+    window.performReportsFrontendSearch = function () {
+        var rawVal = $('#reportSearchInput').val() || '';
+        var term = $.trim(rawVal).toLowerCase();
+        var $rows = $('.kira-ticket-table tbody tr.td-ticket-row');
+        var $emptyState = $('#reportSearchEmptyState');
+        var $tableResp = $('.table-card .table-responsive');
+
+        // Remove existing highlights first
+        $('.kira-ticket-table mark.report-search-highlight').each(function () {
+            $(this).replaceWith($(this).text());
+        });
+
+        var totalRows = $rows.length;
+
+        if (term === '') {
+            $rows.show();
+            if ($tableResp.length) $tableResp.show();
+            if ($emptyState.length) $emptyState.hide();
+            $('#reportsFooterCard').show();
+            $('#reportsFooterLeftInfo').text('Showing 1 to ' + totalRows + ' of ' + totalRows + ' tickets');
+            return;
+        }
+
+        var terms = term.split(/\s+/).filter(function (t) { return t.length > 0; });
+        var visibleCount = 0;
+
+        $rows.each(function () {
+            var $row = $(this);
+            var rowText = $row.text().toLowerCase();
+            var matchesAll = terms.every(function (t) { return rowText.indexOf(t) !== -1; });
+
+            if (matchesAll) {
+                $row.show();
+                visibleCount++;
+                // Highlight text nodes safely within specific text-holding elements
+                $row.find('.ticket-id-link, .ticket-row-title, .user-avatar-name, td > span').each(function () {
+                    var $el = $(this);
+                    if ($el.children().length > 0) return; // Skip complex nodes with child tags
+
+                    var text = $el.text();
+                    var textLower = text.toLowerCase();
+                    var hasMatch = terms.some(function (t) { return textLower.indexOf(t) !== -1; });
+
+                    if (hasMatch) {
+                        var html = escapeHtml(text);
+                        terms.forEach(function (t) {
+                            var regex = new RegExp('(' + escapeRegExp(t) + ')', 'gi');
+                            html = html.replace(regex, '<mark class="report-search-highlight">$1</mark>');
+                        });
+                        $el.html(html);
+                    }
+                });
+            } else {
+                $row.hide();
+            }
+        });
+
+        if (visibleCount === 0) {
+            if ($tableResp.length) $tableResp.attr('style', 'display: none !important;');
+            $('#reportsFooterCard').attr('style', 'display: none !important;');
+            if ($emptyState.length) {
+                $('#reportSearchEmptyTerm').text(rawVal);
+                $emptyState.attr('style', 'display: flex !important; flex-direction: column; align-items: center; justify-content: center; padding: 60px 20px; background-color: #ffffff; border: none; text-align: center; width: 100%; height: 100%; min-height: 400px; flex: 1 1 auto; box-sizing: border-box; margin: auto;');
+            }
+        } else {
+            if ($tableResp.length) $tableResp.attr('style', 'width: 100% !important; max-width: 100% !important; flex: 1 1 auto !important; height: 100% !important; max-height: none !important; overflow-x: auto !important; overflow-y: auto !important; display: block !important; margin-bottom: 0 !important; border: none !important;');
+            if ($emptyState.length) $emptyState.attr('style', 'display: none !important;');
+            $('#reportsFooterCard').attr('style', 'display: flex !important;');
+            $('#reportsFooterLeftInfo').text('Showing 1 to ' + visibleCount + ' of ' + visibleCount + ' tickets');
+        }
+    };
+
+    function escapeHtml(string) {
+        return String(string).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function escapeRegExp(string) {
+        return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    $(document).off('click.reportSearchToggle', '#btnReportSearchToggle')
+               .on('click.reportSearchToggle', '#btnReportSearchToggle', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $box = $('#reportSearchBoxContainer');
+        var $actions = $('.filter-actions-right');
+        if (!$box.hasClass('open')) {
+            $box.addClass('open');
+            $actions.addClass('search-open');
+            setTimeout(function () {
+                $('#reportSearchInput').focus();
+            }, 50);
+        } else {
+            var term = $.trim($('#reportSearchInput').val());
+            if (term === '') {
+                $box.removeClass('open');
+                $actions.removeClass('search-open');
+            } else {
+                performReportsFrontendSearch();
+            }
+        }
+    });
+
+    $(document).off('focus.reportSearchInput', '#reportSearchInput')
+               .on('focus.reportSearchInput', '#reportSearchInput', function () {
+        $('#reportSearchBoxContainer').addClass('open');
+        $('.filter-actions-right').addClass('search-open');
+    });
+
+    $(document).off('input.reportSearchInput keyup.reportSearchInput', '#reportSearchInput')
+               .on('input.reportSearchInput keyup.reportSearchInput', '#reportSearchInput', function () {
+        $('#reportSearchBoxContainer').addClass('open');
+        $('.filter-actions-right').addClass('search-open');
+        performReportsFrontendSearch();
+    });
+
+    $(document).off('click.reportSearchInput', '#reportSearchInput')
+               .on('click.reportSearchInput', '#reportSearchInput', function (e) {
+        e.stopPropagation();
+    });
+
+    $(document).off('keydown.reportSearchInput', '#reportSearchInput')
+               .on('keydown.reportSearchInput', '#reportSearchInput', function (e) {
+        if (e.keyCode === 13 || e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            performReportsFrontendSearch();
+            return false;
+        }
+    });
+
+    $(document).off('click.reportSearchClear', '#btnReportSearchClear')
+               .on('click.reportSearchClear', '#btnReportSearchClear', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        $('#reportSearchInput').val('');
+        performReportsFrontendSearch();
+        $('#reportSearchBoxContainer').removeClass('open');
+        $('.filter-actions-right').removeClass('search-open');
+    });
+
+    function triggerExportDownload(projectNameParam) {
+        var url = '@Url.Action("ExportReportsExcel", "Reports")'
+            + '?projectName=' + encodeURIComponent(projectNameParam || '');
+        window.location.href = url;
+    }
+
+    // 11. Close dropdowns and search box on outside click
+    $(document).off('click.reportOutside').on('click.reportOutside', function (e) {
+        if (!$(e.target).closest('.filter-multiselect-container, .date-type-dropdown-wrapper, .top-project-dropdown-wrapper').length) {
+            $('.filter-multiselect-container, .date-type-dropdown-wrapper, .top-project-dropdown-wrapper').removeClass('open');
+        }
+        if (!$(e.target).closest('#reportSearchBoxContainer').length) {
+            var searchVal = $.trim($('#reportSearchInput').val());
+            if (searchVal === '') {
+                $('#reportSearchBoxContainer').removeClass('open');
+                $('.filter-actions-right').removeClass('search-open');
+            }
+        }
+    });
+
+    // Initialize date picker immediately
+    window.initReportDateRangePicker();
+})();
+</script>

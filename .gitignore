@@ -1,0 +1,44 @@
+## Build Results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+## Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.opensdf
+*.sdf
+*.sublime-workspace
+
+## SVN files
+.svn/
+
+## NuGet Packages
+*.nupkg
+packages/
+!packages/build/
+
+## Local Logs & Temporary files
+UpgradeLog*.htm
+UpgradeLog*.XML
+UpgradeReport.css
+*.log
+*.tmp
+*.bak
+
+## Local Workspace File Activity Tracker (IDE only)
+WORKSPACE_TRACKER.md
+workspace_tracker*.md

@@ -1,0 +1,4635 @@
+@*
+  TicketDesk - Attribution notice
+  Contributor(s):
+
+       Stephen Redd (https://github.com/stephenredd)
+       Ashley Medway (https://github.com/AshleyMedway)
+
+  This file is distributed under the terms of the Microsoft Public
+  License (Ms-PL). See http://opensource.org/licenses/MS-PL
+  for the complete terms of use.
+
+  For any distribution that contains code from this file, this notice of
+  attribution must remain intact, and a copy of the license must be
+  provided to the recipient.
+*@
+@using TicketDesk.Localization.Views.Ticket
+@using Microsoft.AspNet.Identity
+@using TicketDesk.Domain
+@using TicketDesk.Domain.Model
+@using TicketDesk.Web.Identity
+@using TicketDesk.Web.Identity.Model
+@using TicketDesk.Web.Client.Models
+@model Ticket
+
+@functions {
+  public static string FormatTimeAgo(DateTime dt)
+  {
+    var ts = DateTime.Now - dt;
+    if (ts.TotalDays >= 2) return string.Format("{0} days ago", (int)ts.TotalDays);
+    if (ts.TotalDays >= 1) return "1 day ago";
+    if (ts.TotalHours >= 2) return string.Format("{0} hours ago", (int)ts.TotalHours);
+    if (ts.TotalHours >= 1) return "1 hour ago";
+    if (ts.TotalMinutes >= 2) return string.Format("{0} mins ago", (int)ts.TotalMinutes);
+    return "Just now";
+  }
+}
+
+@section title
+{
+  @string.Format(Index.Title, Model.TicketId)
+}
+
+@section scripts
+{
+  @Styles.Render("~/content/editor")
+  @Styles.Render("~/content/select2")
+  @Styles.Render("~/content/summernote")
+  @Styles.Render("~/content/datepicker")
+  @Scripts.Render("~/bundles/editor")
+  @Scripts.Render("~/bundles/select2")
+  @Scripts.Render("~/bundles/select2_locale_" + CultureHelper.GetCurrentCulture())
+  @Scripts.Render("~/bundles/markdown")
+  @Scripts.Render("~/bundles/editticket")
+  @Scripts.Render("~/bundles/summernote")
+  @Scripts.Render("~/bundles/summernote_locale_" + CultureHelper.GetCurrentCulture())
+  @Scripts.Render("~/bundles/datepicker")
+  <!-- // TODO: Added By Vishnu 07-10-2026 -->
+  <script src="@Url.Content("~/Scripts/ticketdesk/ticket-screen-capture.js")"></script>
+  <script src="@Url.Content("~/Scripts/ticketdesk/ticket-screen-record.js")"></script>
+
+  <script type="text/javascript">
+        window.ticketHasEstimate = @(Model.EstimatedDuration.HasValue && Model.EstimatedDuration.Value > 0 ? "true" : "false");
+
+        window.handleStartTimerClick = function (e, ticketId) {
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            if (window.ticketHasEstimate) {
+                // If estimate already exists, start directly
+                window.startTaskRun(ticketId);
+            } else {
+                // Toggle the popover
+                window.toggleTaskDurationPopover();
+            }
+        };
+
+        window.toggleTaskDurationPopover = function () {
+            var $popover = $('#taskDurationPopover');
+            if ($popover.is(':visible')) {
+                window.closeTaskDurationPopover();
+            } else {
+                window.openTaskDurationPopover();
+            }
+        };
+
+        window.openTaskDurationPopover = function () {
+            setTaskDurationValues(2, 30);
+            $('#taskDurationPopover').stop(true, true).fadeIn(150);
+            setTimeout(function () {
+                $('#taskDurationHours').focus();
+            }, 50);
+        };
+
+        window.closeTaskDurationPopover = function () {
+            $('#taskDurationPopover').stop(true, true).fadeOut(120);
+        };
+
+        // Close popover when clicking outside or pressing Escape
+        $(document).on('click.taskDurationPopover', function (e) {
+            if (!$(e.target).closest('.start-timer-popover-wrapper').length) {
+                window.closeTaskDurationPopover();
+            }
+        });
+
+        $(document).on('keydown.taskDurationPopover', function (e) {
+            if (e.key === 'Escape' || e.keyCode === 27) {
+                window.closeTaskDurationPopover();
+            }
+        });
+
+        window.startTaskRun = function (ticketId, estimatedDuration) {
+            var postData = { ticketId: ticketId };
+            if (typeof estimatedDuration !== 'undefined' && estimatedDuration !== null) {
+                postData.estimatedDuration = estimatedDuration;
+            } else if (!window.ticketHasEstimate) {
+                openTaskDurationPopover();
+                return;
+            }
+
+            $.post('@Url.Action("StartTask", "Ticket")', postData, function (response) {
+                if (response.success) {
+                    location.reload();
+                } else if (response.requireEstimate) {
+                    openTaskDurationPopover();
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Error', text: response.message || "Failed to start task." });
+                }
+            });
+        };
+
+        window.setTaskDurationValues = function (h, m) {
+            $('#taskDurationHours').val(h);
+            $('#taskDurationMinutes').val(m);
+            updateTaskDurationDisplay();
+        };
+
+        window.updateTaskDurationDisplay = function () {
+            var $hInput = $('#taskDurationHours');
+            var $mInput = $('#taskDurationMinutes');
+
+            var hVal = $hInput.val();
+            var mVal = $mInput.val();
+
+            var h = parseInt(hVal, 10);
+            var m = parseInt(mVal, 10);
+
+            if (isNaN(h) || h < 0) {
+                h = 0;
+                if (hVal !== '' && hVal !== undefined) {
+                    $hInput.val(0);
+                }
+            } else if (h > 50) {
+                h = 50;
+                $hInput.val(50);
+            }
+
+            if (isNaN(m) || m < 0) {
+                m = 0;
+                if (mVal !== '' && mVal !== undefined) {
+                    $mInput.val(0);
+                }
+            } else if (m > 59) {
+                m = 59;
+                $mInput.val(59);
+            }
+
+            var text = '';
+            if (h > 0 && m > 0) {
+                text = h + 'h ' + m + 'm';
+            } else if (h > 0) {
+                text = h + 'h';
+            } else if (m > 0) {
+                text = m + 'm';
+            } else {
+                text = '0h';
+            }
+            $('#taskDurationDisplayLabel').text(text);
+        };
+
+        window.submitTaskDurationAndStart = function (ticketId) {
+            if (!ticketId) {
+                ticketId = @Model.TicketId;
+            }
+            var h = parseInt($('#taskDurationHours').val(), 10);
+            var m = parseInt($('#taskDurationMinutes').val(), 10);
+
+            if (isNaN(h) || h < 0) h = 0;
+            if (h > 50) {
+                h = 50;
+                $('#taskDurationHours').val(50);
+            }
+
+            if (isNaN(m) || m < 0) m = 0;
+            if (m > 59) {
+                m = 59;
+                $('#taskDurationMinutes').val(59);
+            }
+
+            var totalHours = h + (m / 60.0);
+
+            if (totalHours <= 0) {
+                Swal.fire({ icon: 'warning', title: 'Invalid Duration', text: 'Estimated duration must be greater than 0.' });
+                return;
+            }
+
+            if (totalHours > 50) {
+                Swal.fire({ icon: 'warning', title: 'Maximum Exceeded', text: 'Estimated duration cannot exceed 50 hours.' });
+                $('#taskDurationHours').val(50);
+                $('#taskDurationMinutes').val(0);
+                updateTaskDurationDisplay();
+                return;
+            }
+
+            var $btn = $('#btnSaveTaskDuration');
+            $btn.prop('disabled', true).text('Saving...');
+
+            $.post('@Url.Action("StartTask", "Ticket")', { ticketId: ticketId, estimatedDuration: totalHours }, function (response) {
+                $btn.prop('disabled', false).text('Save');
+                if (response.success) {
+                    window.closeTaskDurationPopover();
+                    location.reload();
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Error', text: response.message || "Failed to start task." });
+                }
+            }).fail(function () {
+                $btn.prop('disabled', false).text('Save');
+                Swal.fire({ icon: 'error', title: 'Error', text: 'An unexpected error occurred.' });
+            });
+        };
+
+        window.stopTaskRun = function (ticketId) {
+            window.currentTicketToStop = ticketId;
+            $('#stopRemarkInput').val('');
+            $('#stopRemarkError').hide();
+            $('#stopTaskModal').modal('show');
+        };
+
+        window.copyTicketLink = function () {
+            var dummy = document.createElement('input');
+            document.body.appendChild(dummy);
+            dummy.value = window.location.href;
+            dummy.select();
+            document.execCommand('copy');
+            document.body.removeChild(dummy);
+
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: 'Ticket link copied to clipboard!',
+                showConfirmButton: false,
+                timer: 2000,
+                backdrop: false
+            });
+        };
+
+        window.savedEditorRange = null;
+
+        window.updateQuickCommentToolbarState = function () {
+            var ed = document.getElementById('quickCommentText');
+            if (!ed) return;
+
+            var isBold = false, isItalic = false, isUnderline = false, isStrike = false, isOrdered = false, isUnordered = false;
+            try { isBold = document.queryCommandState('bold'); } catch (e) { }
+            try { isItalic = document.queryCommandState('italic'); } catch (e) { }
+            try { isUnderline = document.queryCommandState('underline'); } catch (e) { }
+            try { isStrike = document.queryCommandState('strikeThrough'); } catch (e) { }
+            try { isOrdered = document.queryCommandState('insertOrderedList'); } catch (e) { }
+            try { isUnordered = document.queryCommandState('insertUnorderedList'); } catch (e) { }
+
+            var formatBlock = '';
+            try { formatBlock = (document.queryCommandValue('formatBlock') || '').toLowerCase(); } catch (e) { }
+            var isHeading = formatBlock.indexOf('h') === 0 && formatBlock !== 'html';
+
+            var align = 'left';
+            var sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                var node = sel.anchorNode;
+                var el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+                if (el && ed.contains(el)) {
+                    if (!isHeading && $(el).closest('h1, h2, h3, h4, h5, h6', ed).length) {
+                        isHeading = true;
+                    }
+                    try {
+                        var computedAlign = window.getComputedStyle(el).textAlign;
+                        if (computedAlign === 'center' || computedAlign === 'right' || computedAlign === 'left') {
+                            align = computedAlign;
+                        }
+                    } catch (err) { }
+                }
+            }
+            try {
+                if (document.queryCommandState('justifyCenter')) align = 'center';
+                else if (document.queryCommandState('justifyRight')) align = 'right';
+                else if (document.queryCommandState('justifyLeft')) align = 'left';
+            } catch (e) { }
+
+            $('[data-qc-cmd="bold"]').toggleClass('active', !!isBold);
+            $('[data-qc-cmd="italic"]').toggleClass('active', !!isItalic);
+            $('[data-qc-cmd="underline"]').toggleClass('active', !!isUnderline);
+            $('[data-qc-cmd="strikeThrough"]').toggleClass('active', !!isStrike);
+            $('[data-qc-cmd="heading"]').toggleClass('active', !!isHeading);
+            $('[data-qc-list="numbered"]').toggleClass('active', !!isOrdered);
+            $('[data-qc-list="bullet"]').toggleClass('active', !!isUnordered);
+            $('[data-qc-align="left"]').toggleClass('active', align === 'left');
+            $('[data-qc-align="center"]').toggleClass('active', align === 'center');
+            $('[data-qc-align="right"]').toggleClass('active', align === 'right');
+        };
+
+        window.saveEditorSelection = function () {
+            var sel = window.getSelection();
+            var editor = document.getElementById('quickCommentText');
+            if (sel && sel.rangeCount > 0 && editor) {
+                var range = sel.getRangeAt(0);
+                if (editor.contains(range.commonAncestorContainer) || editor === range.commonAncestorContainer) {
+                    window.savedEditorRange = range.cloneRange();
+                    window.updateQuickCommentToolbarState();
+                    return;
+                }
+            }
+            window.savedEditorRange = null;
+        };
+
+        window.restoreEditorSelection = function () {
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            editor.focus();
+            if (window.savedEditorRange) {
+                var sel = window.getSelection();
+                if (sel) {
+                    sel.removeAllRanges();
+                    sel.addRange(window.savedEditorRange);
+                }
+            }
+        };
+
+        window.executeFormat = function (command, value) {
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            window.restoreEditorSelection();
+            try {
+                document.execCommand('styleWithCSS', false, true);
+            } catch (e) { }
+            document.execCommand(command, false, value || null);
+            window.saveEditorSelection();
+            window.updateQuickCommentToolbarState();
+        };
+
+        window.formatBold = function () {
+            window.executeFormat('bold');
+        };
+
+        window.formatItalic = function () {
+            window.executeFormat('italic');
+        };
+
+        window.formatUnderline = function () {
+            window.executeFormat('underline');
+        };
+
+        window.formatStrikethrough = function () {
+            window.executeFormat('strikeThrough');
+        };
+
+        window.formatHeading = function () {
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            editor.focus();
+            var format = document.queryCommandValue('formatBlock');
+            if (format && (format.toLowerCase().includes('h3') || format.toLowerCase().includes('h1') || format.toLowerCase().includes('h2'))) {
+                document.execCommand('formatBlock', false, '<p>');
+            } else {
+                document.execCommand('formatBlock', false, '<h3>');
+            }
+            window.saveEditorSelection();
+            window.updateQuickCommentToolbarState();
+        };
+
+        window.changeEditorFontSize = function (size) {
+            $('#currentFontSizeLabel').text(size);
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            editor.focus();
+
+            var sel = window.getSelection();
+            if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+                var range = sel.getRangeAt(0);
+                if (editor.contains(range.commonAncestorContainer) || editor === range.commonAncestorContainer) {
+                    var span = document.createElement('span');
+                    span.style.fontSize = size + 'px';
+                    span.appendChild(range.extractContents());
+                    range.insertNode(span);
+                    sel.removeAllRanges();
+                    var newRange = document.createRange();
+                    newRange.selectNodeContents(span);
+                    sel.addRange(newRange);
+                    window.saveEditorSelection();
+                    return;
+                }
+            }
+            editor.style.fontSize = size + 'px';
+            window.saveEditorSelection();
+        };
+
+        window.selectFontSize = function (size) {
+            $('#fontSizeDropdownWrap .toolbar-custom-item').removeClass('selected');
+            $('#fontSizeDropdownWrap .toolbar-custom-item').filter(function () {
+                return $(this).text().trim() == size;
+            }).addClass('selected');
+            $('#fontSizeDropdownWrap').removeClass('open');
+            window.changeEditorFontSize(size);
+        };
+
+        $(document).on('mousedown', '#quickCommentNativeColorInput', function () {
+            window.saveEditorSelection();
+        });
+        $(document).on('input change', '#quickCommentNativeColorInput', function () {
+            var color = $(this).val();
+            $('#toolbarColorDot').css('background', color);
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            editor.focus();
+            window.restoreEditorSelection();
+            try {
+                document.execCommand('styleWithCSS', false, true);
+            } catch (e) { }
+            document.execCommand('foreColor', false, color);
+            window.saveEditorSelection();
+        });
+
+        window.selectColor = function (color) {
+            $('#toolbarColorDot').css('background', color);
+            $('#quickCommentNativeColorInput').val(color);
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            editor.focus();
+            window.restoreEditorSelection();
+            try {
+                document.execCommand('styleWithCSS', false, true);
+            } catch (e) { }
+            document.execCommand('foreColor', false, color);
+            window.saveEditorSelection();
+        };
+
+        window.alignText = function (align) {
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            editor.focus();
+            window.restoreEditorSelection();
+
+            var cmd = (align === 'center') ? 'justifyCenter' : (align === 'right') ? 'justifyRight' : 'justifyLeft';
+            try { document.execCommand('styleWithCSS', false, false); } catch (e) { }
+            document.execCommand(cmd, false, null);
+
+            var sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                var node = sel.anchorNode;
+                var block = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+                if (block && block !== editor && editor.contains(block)) {
+                    while (block && block.parentElement !== editor && block.parentElement !== null && !/^(DIV|P|LI|H[1-6]|BLOCKQUOTE)$/i.test(block.tagName)) {
+                        block = block.parentElement;
+                    }
+                    if (block && block !== editor) {
+                        block.style.textAlign = align;
+                    } else {
+                        editor.style.textAlign = align;
+                    }
+                } else {
+                    editor.style.textAlign = align;
+                }
+            } else {
+                editor.style.textAlign = align;
+            }
+            window.saveEditorSelection();
+        };
+
+        window.insertListFormat = function (type) {
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            editor.focus();
+            window.restoreEditorSelection();
+            var cmd = (type === 'numbered' || type === 'ol' || type === 'ordered') ? 'insertOrderedList' : 'insertUnorderedList';
+            try { document.execCommand('styleWithCSS', false, false); } catch (e) { }
+            document.execCommand(cmd, false, null);
+            window.saveEditorSelection();
+        };
+
+        window.insertImageFormat = function () {
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            window.saveEditorSelection();
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Insert Image',
+                    html: '<input id="swalImgAlt" class="swal2-input" placeholder="Image description" style="margin-bottom:10px;">' +
+                          '<input id="swalImgUrl" class="swal2-input" placeholder="https://example.com/image.png">',
+                    focusConfirm: false,
+                    showCancelButton: true,
+                    confirmButtonText: 'Insert Image',
+                    confirmButtonColor: 'var(--theme-color)',
+                    cancelButtonColor: '#64748B',
+                    preConfirm: function () {
+                        var alt = $('#swalImgAlt').val().trim() || 'Image';
+                        var url = $('#swalImgUrl').val().trim();
+                        if (!url) {
+                            Swal.showValidationMessage('Please enter an image URL');
+                            return false;
+                        }
+                        return { alt: alt, url: url };
+                    }
+                }).then(function (result) {
+                    if (result.isConfirmed && result.value) {
+                        window.restoreEditorSelection();
+                        document.execCommand('insertHTML', false, '<img src="' + result.value.url + '" alt="' + result.value.alt + '" style="max-width:100%; border-radius:8px; margin:4px 0;" />');
+                        window.saveEditorSelection();
+                    }
+                });
+            } else {
+                var url = prompt('Enter Image URL:');
+                if (url) {
+                    editor.focus();
+                    document.execCommand('insertImage', false, url);
+                    window.saveEditorSelection();
+                }
+            }
+        };
+
+        window.insertLinkFormat = function () {
+            var editor = document.getElementById('quickCommentText');
+            if (!editor) return;
+            var sel = window.getSelection();
+            var selectedText = (sel && editor.contains(sel.anchorNode)) ? sel.toString() : '';
+            window.saveEditorSelection();
+
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Insert Link',
+                    html: '<input id="swalLinkText" class="swal2-input" placeholder="Link title" value="' + (selectedText || '') + '" style="margin-bottom:10px;">' +
+                          '<input id="swalLinkUrl" class="swal2-input" placeholder="https://example.com">',
+                    focusConfirm: false,
+                    showCancelButton: true,
+                    confirmButtonText: 'Insert Link',
+                    confirmButtonColor: 'var(--theme-color)',
+                    cancelButtonColor: '#64748B',
+                    preConfirm: function () {
+                        var text = $('#swalLinkText').val().trim() || 'Link';
+                        var url = $('#swalLinkUrl').val().trim() || 'https://';
+                        return { text: text, url: url };
+                    }
+                }).then(function (result) {
+                    if (result.isConfirmed && result.value) {
+                        window.restoreEditorSelection();
+                        if (selectedText) {
+                            document.execCommand('createLink', false, result.value.url);
+                        } else {
+                            document.execCommand('insertHTML', false, '<a href="' + result.value.url + '" target="_blank" rel="noopener noreferrer">' + result.value.text + '</a>');
+                        }
+                        window.saveEditorSelection();
+                    }
+                });
+            } else {
+                var url = prompt('Enter Link URL:');
+                if (url) {
+                    editor.focus();
+                    document.execCommand('createLink', false, url);
+                    window.saveEditorSelection();
+                }
+            }
+        };
+
+        $(document).on('keyup mouseup input click focus select', '#quickCommentText', function () {
+            window.saveEditorSelection();
+            if (window.updateQuickCommentToolbarState) {
+                window.updateQuickCommentToolbarState();
+            }
+        });
+
+        $(document).on('selectionchange', function () {
+            var ed = document.getElementById('quickCommentText');
+            var sel = window.getSelection();
+            if (ed && sel && sel.rangeCount > 0) {
+                var range = sel.getRangeAt(0);
+                if (ed.contains(range.commonAncestorContainer) || ed === range.commonAncestorContainer) {
+                    window.savedEditorRange = range.cloneRange();
+                    if (window.updateQuickCommentToolbarState) {
+                        window.updateQuickCommentToolbarState();
+                    }
+                }
+            }
+        });
+
+
+        window.toggleComposerDropdown = function (e, id) {
+            if (e) {
+                if (e.preventDefault) e.preventDefault();
+                if (e.stopPropagation) e.stopPropagation();
+            }
+            var $target = $('#' + id);
+            var isOpen = $target.hasClass('open');
+            $('.toolbar-custom-dropdown').removeClass('open');
+            if (!isOpen) {
+                $target.addClass('open');
+            }
+        };
+
+        $(document).on('click', function (e) {
+            if (!$(e.target).closest('.toolbar-custom-dropdown').length) {
+                $('.toolbar-custom-dropdown').removeClass('open');
+            }
+        });
+
+        window.scrollActivityToBottom = function (smooth) {
+            var $stream = $('#eventPanel');
+            if ($stream.length && $stream[0].scrollHeight > 0) {
+                if (smooth) {
+                    $stream.stop(true).animate({ scrollTop: $stream[0].scrollHeight }, 300);
+                } else {
+                    $stream.scrollTop($stream[0].scrollHeight);
+                }
+            }
+        };
+
+      window.submitQuickComment = function () {
+            var $editor = $('#quickCommentText');
+            var rawHtml = $editor.html() ? $editor.html().trim() : '';
+            var textContent = $editor[0] ? ($editor[0].innerText || $editor[0].textContent || '').trim() : '';
+
+            // If empty text and no images/videos/elements
+            if (!textContent && !rawHtml.includes('<img') && !rawHtml.includes('<video') && !rawHtml.includes('<iframe')) {
+                $editor.focus();
+                return;
+            }
+
+            var commentHtml = rawHtml;
+            // Wrap in paragraph if it's plain text without HTML wrapper tags
+            if (!commentHtml.startsWith('<p') && !commentHtml.startsWith('<div')) {
+                commentHtml = '<p>' + commentHtml + '</p>';
+            }
+
+            var $sendBtn = $('#btnSendQuickComment');
+            $sendBtn.prop('disabled', true).html('<span>Sending...</span>');
+
+            var token = $('#ticketForgeryToken input[name="__RequestVerificationToken"]').val();
+            var tId = $editor[0].getAttribute('data-temp-id') || '';
+            $.ajax({
+                type: 'POST',
+                url: '@Url.Action("AddComment", "TicketActivity", new { ticketId = Model.TicketId })',
+                data: {
+                    __RequestVerificationToken: token,
+                    comment: commentHtml,
+                    tempId: tId
+                }
+            }).done(function (res) {
+                $editor.empty();
+                if ($editor[0]) { $editor[0].removeAttribute('data-temp-id'); }
+                $.get('@Url.Action("TicketEvents", "Ticket", new { ticketId = Model.TicketId })', function (data) {
+                    $('#eventPanel').html(data);
+                    setTimeout(function () {
+                        window.scrollActivityToBottom(true);
+                    }, 50);
+                });
+            }).fail(function (xhr) {
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Failed to send comment. Please try again.' });
+            }).always(function () {
+                $sendBtn.prop('disabled', false).html('<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg> <span>Send</span>');
+            });
+        };
+
+        window.openTicketActivityModal = function (activityName, title) {
+            $('#ticketModalLabel').text(title || 'Ticket Action');
+            if (activityName === 'EditTicketInfo') {
+                $('#btnModalTopSave').show();
+                $('#ticketModal .modal-dialog').removeClass('modal-dialog-compact').addClass('modal-lg');
+            } else {
+                $('#btnModalTopSave').hide();
+                $('#ticketModal .modal-dialog').removeClass('modal-lg').addClass('modal-dialog-compact');
+            }
+            $('#ticketModalBody').empty().html('<div class="text-center" style="padding:40px;"><i class="fa fa-spinner fa-spin fa-2x"></i></div>');
+            $('#ticketModal').modal({
+                backdrop: 'static',
+                keyboard: false,
+                show: true
+            });
+            $.get('@Url.Action("LoadActivity", "TicketActivity", new { ticketId = Model.TicketId })', { "activity": activityName }, function (data) {
+                $('#ticketModalBody').empty().append(data);
+                if (window.ticketFileUploader && $('#ticketModalBody div#attachmentsDropZone').length) {
+                    window.ticketFileUploader.activate(window.tdConfig.uploaderConfig);
+                }
+                if (window.ticketTags && $('#ticketModalBody #ticketTags').length) {
+                    window.ticketTags.activate(window.tdConfig.tagsConfig);
+                }
+                if ($('#ticketModalBody #wmd-input-ticketDetails').length && window.ticketDetails) {
+                    window.ticketDetails.activate(window.tdConfig.detailsConfig);
+                }
+                if (window.customDatePicker) {
+                    if ($('#ticketModalBody #activityDueDate').length) {
+                        window.customDatePicker.init('#activityDueDate', {
+                            format: 'MMM DD, YYYY hh:mm A',
+                            showTime: true
+                        });
+                    }
+                    if ($('#ticketModalBody .custom-date-field').length) {
+                        $('#ticketModalBody .custom-date-field').each(function () {
+                            window.customDatePicker.init(this, {
+                                format: 'MMM DD, YYYY hh:mm A',
+                                showTime: true
+                            });
+                        });
+                    }
+                }
+                setTimeout(function () {
+                    function syncModalPlaceholderClass($el) {
+                        var $c = $el.prev('.select2-container');
+                        if (!$c.length) $c = $el.next('.select2-container');
+                        var val = $el.val();
+                        var text = $c.find('.select2-chosen').text().trim();
+                        if (!val || val === '' || text.indexOf('-- Select') === 0 || text.indexOf('Select ') === 0) {
+                            $c.find('.select2-choice, .select2-chosen').addClass('select2-default');
+                        } else {
+                            $c.find('.select2-choice, .select2-chosen').removeClass('select2-default');
+                        }
+                    }
+
+                    if ($.fn.select2) {
+                        $('#ticketModalBody select').each(function () {
+                            if (!$(this).hasClass('select2-offscreen') && !$(this).data('select2')) {
+                                var ph = $(this).attr('data-placeholder') || $(this).find('option:first').text() || 'Select an option';
+                                $(this).select2({
+                                    dropdownCssClass: 'edit-modal-select2-drop',
+                                    placeholder: ph,
+                                    allowClear: true,
+                                    width: '100%'
+                                });
+                                syncModalPlaceholderClass($(this));
+                            }
+                        }).on('change', function () {
+                            syncModalPlaceholderClass($(this));
+                        });
+                    }
+                }, 50);
+            });
+        };
+
+        window.openAddLinkModal = function () {
+            $('#addLinkModalTitle').text('Add Link');
+            $('#editingLinkId').val('');
+            $('#newLinkTitle').val('').removeClass('has-error');
+            $('#newLinkUrl').val('').removeClass('has-error');
+            $('#addLinkTitleError').hide();
+            $('#btnSaveNewLink').text('Save');
+            $('#addLinkModal').modal('show');
+            setTimeout(function () {
+                $('#newLinkTitle').focus();
+            }, 300);
+        };
+
+        window.openEditLinkModal = function (subTicketId, title, url, cardEl) {
+            $('#addLinkModalTitle').text('Update Link');
+            $('#editingLinkId').val(subTicketId !== undefined && subTicketId !== null ? subTicketId : '');
+            window.editingCardElement = cardEl;
+            $('#newLinkTitle').val(title || '').removeClass('has-error');
+            $('#newLinkUrl').val(url || '').removeClass('has-error');
+            $('#addLinkTitleError').hide();
+            $('#btnSaveNewLink').text('Save');
+            $('#addLinkModal').modal('show');
+            setTimeout(function () {
+                $('#newLinkTitle').focus();
+            }, 300);
+        };
+
+        window.submitAddLink = function () {
+            var title = $('#newLinkTitle').val().trim();
+            var url = $('#newLinkUrl').val().trim();
+            var editId = $('#editingLinkId').val();
+
+            if (!title) {
+                $('#newLinkTitle').addClass('has-error').focus();
+                $('#addLinkTitleError').show();
+                return;
+            } else {
+                $('#newLinkTitle').removeClass('has-error');
+                $('#addLinkTitleError').hide();
+            }
+
+            var $saveBtn = $('#btnSaveNewLink');
+            $saveBtn.prop('disabled', true).text('Saving...');
+
+            if (editId && parseInt(editId) > 0) {
+                // Update existing database link
+                $.ajax({
+                    url: '@Url.Action("UpdateLink", "Ticket")',
+                    type: 'POST',
+                    data: {
+                        subTicketId: parseInt(editId),
+                        title: title,
+                        url: url,
+                        __RequestVerificationToken: $('input[name="__RequestVerificationToken"]').first().val()
+                    },
+                    success: function (res) {
+                        if (res && res.success) {
+                            $('#addLinkModal').modal('hide');
+                            $.get('@Url.Action("SubTickets", "Ticket", new { ticketId = Model.TicketId })', { _t: new Date().getTime() }, function (html) {
+                                $('#subTicketPanel').html(html);
+                            });
+                            if (window.Swal) {
+                                Swal.fire({
+                                    toast: true,
+                                    position: 'top-end',
+                                    icon: 'success',
+                                    title: 'Link updated successfully!',
+                                    showConfirmButton: false,
+                                    timer: 1800
+                                });
+                            }
+                        } else {
+                            if (window.Swal) {
+                                Swal.fire({ icon: 'error', title: 'Error', text: res && res.message ? res.message : 'Error updating link.' });
+                            } else {
+                                alert(res && res.message ? res.message : 'Error updating link.');
+                            }
+                        }
+                    },
+                    error: function (xhr) {
+                        var msg = (xhr && xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'An error occurred while updating the link.';
+                        if (window.Swal) {
+                            Swal.fire({ icon: 'error', title: 'Error', text: msg });
+                        } else {
+                            alert(msg);
+                        }
+                    },
+                    complete: function () {
+                        $saveBtn.prop('disabled', false).text('Save');
+                    }
+                });
+            } else if (editId === "0" && window.editingCardElement && window.editingCardElement.length) {
+                // Update local fallback card in demo mode
+                var $card = $(window.editingCardElement);
+                $card.find('.link-card-title').text(title).attr('title', title).attr('href', url || '#');
+                $card.find('.link-card-sub').text(url || title).attr('title', url || title).attr('href', url || '#');
+                $('#addLinkModal').modal('hide');
+                if (window.Swal) {
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        icon: 'success',
+                        title: 'Link updated successfully!',
+                        showConfirmButton: false,
+                        timer: 1800
+                    });
+                }
+                $saveBtn.prop('disabled', false).text('Save');
+            } else {
+                // Add new link
+                $.ajax({
+                    url: '@Url.Action("AddLink", "Ticket")',
+                    type: 'POST',
+                    data: {
+                        ticketId: @Model.TicketId,
+                        title: title,
+                        url: url,
+                        __RequestVerificationToken: $('input[name="__RequestVerificationToken"]').first().val()
+                    },
+                    success: function (res) {
+                        if (res && res.success) {
+                            $('#addLinkModal').modal('hide');
+                            $.get('@Url.Action("SubTickets", "Ticket", new { ticketId = Model.TicketId })', { _t: new Date().getTime() }, function (html) {
+                                $('#subTicketPanel').html(html);
+                            });
+                            if (window.Swal) {
+                                Swal.fire({
+                                    toast: true,
+                                    position: 'top-end',
+                                    icon: 'success',
+                                    title: 'Link added successfully!',
+                                    showConfirmButton: false,
+                                    timer: 1800
+                                });
+                            }
+                        } else {
+                            if (window.Swal) {
+                                Swal.fire({ icon: 'error', title: 'Error', text: res && res.message ? res.message : 'Error adding link.' });
+                            } else {
+                                alert(res && res.message ? res.message : 'Error adding link.');
+                            }
+                        }
+                    },
+                    error: function (xhr) {
+                        var msg = (xhr && xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'An error occurred while saving the link.';
+                        if (window.Swal) {
+                            Swal.fire({ icon: 'error', title: 'Error', text: msg });
+                        } else {
+                            alert(msg);
+                        }
+                    },
+                    complete: function () {
+                        $saveBtn.prop('disabled', false).text('Save');
+                    }
+                });
+            }
+        };
+
+        $(document).ready(function() {
+            $.ajaxSetup({ cache: false });
+            var tdConfig = {
+                loadActivityUrl: '@Url.Action("LoadActivity", "TicketActivity", new {ticketId = Model.TicketId})',
+                activityButtonsUrl: '@Url.Action("ActivityButtons", "TicketActivity", new {ticketId = Model.TicketId})',
+                eventPanelUrl: '@Url.Action("TicketEvents", "Ticket", new {ticketId = Model.TicketId})',
+                loadDetailsUrl: '@Url.Action("TicketDetails", "Ticket", new {ticketId = Model.TicketId})',
+                attachmentsPanelUrl: '@Url.Action("TicketFiles", "Ticket", new {ticketId = Model.TicketId})',
+                changeTicketSubscription: '@Url.Action("ChangeTicketSubscription", "Ticket", new {ticketId = Model.TicketId})',
+                newSubTicketUrl: '@Url.Action("SubTicketView", "Ticket", new {parentTicketId = Model.TicketId})',
+                isSubscribed: @(Model.TicketSubscribers.Any(s => s.SubscriberId == User.Identity.GetUserId()) ? "true" : "false"),
+                uploaderConfig: {
+                    dropzoneUploadUrl: '@Url.Action("Upload", "File")',
+                    getAttachmentsUrl: '@Url.Action("GetAttachmentsInfo", "File")',
+                    defaultThumbnailUrl: '@Url.Content("~/content/images/general-file.png")',
+                    deleteFileUrl: '@Url.Action("Delete", "File")',
+                    ticketId: @Model.TicketId
+                },
+                tagsConfig: {
+                    tagAutoCompleteUrl: '@Url.Action("TagList", "AutoComplete")',
+                },
+                detailsConfig: {
+                    isHtml: @(Model.IsHtml ? "true" : "false")
+                },
+                isEditorDefaultHtml: @(ViewBag.IsEditorDefaultHtml? "true" : "false")
+            };
+            window.tdConfig = tdConfig;
+            window.editTicket.activate(tdConfig);
+            window.scrollActivityToBottom(false);
+            setTimeout(function () { window.scrollActivityToBottom(false); }, 300);
+
+            // Ticket subscribers data for user mentions in comments (strictly subscribers of this ticket, excluding current user)
+            var currentLoggedInUserId = '@Html.Raw(HttpUtility.JavaScriptStringEncode(User.Identity.GetUserId()))';
+            var ticketSubscribers = [
+            @if (Model.TicketSubscribers != null && Model.TicketSubscribers.Any())
+            {
+                var currentUserId = User.Identity.GetUserId();
+                foreach (var sub in Model.TicketSubscribers)
+                {
+                    if (string.Equals(sub.SubscriberId, currentUserId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue; // Do not show current logged-in user in dropdown
+                    }
+                    var subInfo = sub.GetSubscriberDisplayInfo();
+                    var subName = subInfo != null ? subInfo.DisplayName : (!string.IsNullOrEmpty(sub.SubscriberId) ? sub.SubscriberId : "");
+                    var subDesignation = (subInfo != null && !string.IsNullOrEmpty(subInfo.DesignationName)) ? subInfo.DesignationName : "";
+                    if (!string.IsNullOrEmpty(sub.SubscriberId))
+                    {
+                        <text>{ id: '@Html.Raw(HttpUtility.JavaScriptStringEncode(sub.SubscriberId))', name: '@Html.Raw(HttpUtility.JavaScriptStringEncode(subName))', designation: '@Html.Raw(HttpUtility.JavaScriptStringEncode(subDesignation))' },</text>
+                    }
+                }
+            }
+            ];
+
+            // Setup Mention Autocomplete for quickCommentText
+            var $mentionPopup = $('#quickCommentMentionPopup');
+            var mentionState = {
+                active: false,
+                query: '',
+                range: null,
+                selectedIndex: 0,
+                filteredList: []
+            };
+
+            function hideMentionPopup() {
+                mentionState.active = false;
+                mentionState.range = null;
+                mentionState.filteredList = [];
+                $mentionPopup.hide().empty();
+            }
+
+            function renderMentionPopup(items) {
+                mentionState.filteredList = items;
+                if (!items || items.length === 0) {
+                    hideMentionPopup();
+                    return;
+                }
+                if (mentionState.selectedIndex >= items.length) {
+                    mentionState.selectedIndex = 0;
+                }
+
+                var html = '';
+                $.each(items, function (i, user) {
+                    var isSelected = (i === mentionState.selectedIndex) ? ' selected' : '';
+                    var initial = (user.name && user.name.length > 0) ? user.name.charAt(0).toUpperCase() : (user.id.charAt(0).toUpperCase() || 'U');
+                    html += '<div class="mention-item' + isSelected + '" data-user-id="' + user.id + '" data-index="' + i + '">';
+                    html += '  <span class="mention-item-avatar">' + initial + '</span>';
+                    html += '  <span class="mention-item-name">' + $('<div>').text(user.name).html() + '</span>';
+                    if (user.designation) {
+                        html += '  <span class="mention-item-sub">' + $('<div>').text(user.designation).html() + '</span>';
+                    }
+                    html += '</div>';
+                });
+
+                $mentionPopup.html(html).show();
+
+                // Position popup directly above the textarea
+                $mentionPopup.css({
+                    bottom: '100%',
+                    left: '4px',
+                    marginBottom: '6px'
+                });
+            }
+
+            function insertMention(user) {
+                var sel = window.getSelection();
+                var editor = document.getElementById('quickCommentText');
+                if (!editor) return;
+
+                editor.focus();
+
+                // Restore selection if range exists
+                if (mentionState.range) {
+                    sel.removeAllRanges();
+                    sel.addRange(mentionState.range);
+                }
+
+                // If currently inside a text node starting with mention trigger, replace the query
+                if (sel.rangeCount > 0) {
+                    var range = sel.getRangeAt(0);
+                    var node = range.startContainer;
+                    if (node && node.nodeType === 3) {
+                        var text = node.textContent;
+                        var atIndex = text.lastIndexOf('@@', range.startOffset);
+                        if (atIndex !== -1) {
+                            range.setStart(node, atIndex);
+                            range.deleteContents();
+                        }
+                    }
+
+                    // Create mention badge element
+                    var span = document.createElement('span');
+                    span.className = 'user-mention';
+                    span.setAttribute('data-user-id', user.id);
+                    span.setAttribute('contenteditable', 'false');
+                    span.textContent = '@@' + user.name;
+
+                    // Space after mention
+                    var space = document.createTextNode('\u00A0');
+
+                    range.insertNode(space);
+                    range.insertNode(span);
+
+                    // Move caret after the space
+                    var newRange = document.createRange();
+                    newRange.setStartAfter(space);
+                    newRange.collapse(true);
+                    sel.removeAllRanges();
+                    sel.addRange(newRange);
+                }
+
+                hideMentionPopup();
+                if (window.saveEditorSelection) {
+                    window.saveEditorSelection();
+                }
+            }
+
+            // Click on mention item in popup
+            $mentionPopup.on('mousedown', '.mention-item', function (e) {
+                e.preventDefault();
+                var idx = $(this).data('index');
+                if (mentionState.filteredList[idx]) {
+                    insertMention(mentionState.filteredList[idx]);
+                }
+            });
+
+            // Close popup on outside click
+            $(document).on('click', function (e) {
+                if (!$(e.target).closest('#quickCommentMentionPopup, #quickCommentText').length) {
+                    hideMentionPopup();
+                }
+            });
+
+            $('#quickCommentText').on('keydown', function (e) {
+                if (mentionState.active && mentionState.filteredList.length > 0) {
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        mentionState.selectedIndex = (mentionState.selectedIndex + 1) % mentionState.filteredList.length;
+                        renderMentionPopup(mentionState.filteredList);
+                        return;
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        mentionState.selectedIndex = (mentionState.selectedIndex - 1 + mentionState.filteredList.length) % mentionState.filteredList.length;
+                        renderMentionPopup(mentionState.filteredList);
+                        return;
+                    } else if (e.key === 'Enter' || e.key === 'Tab') {
+                        e.preventDefault();
+                        if (mentionState.filteredList[mentionState.selectedIndex]) {
+                            insertMention(mentionState.filteredList[mentionState.selectedIndex]);
+                        }
+                        return;
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        hideMentionPopup();
+                        return;
+                    }
+                }
+
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    window.submitQuickComment();
+                }
+            }).on('keyup mouseup select input change focus', function () {
+                if (window.saveEditorSelection) {
+                    window.saveEditorSelection();
+                }
+
+                // Check text around cursor for mention trigger
+                var sel = window.getSelection();
+                var editor = document.getElementById('quickCommentText');
+                if (!sel || sel.rangeCount === 0 || !editor) {
+                    hideMentionPopup();
+                    return;
+                }
+
+                var range = sel.getRangeAt(0);
+                if (!editor.contains(range.startContainer) && editor !== range.startContainer) {
+                    hideMentionPopup();
+                    return;
+                }
+
+                var text = range.startContainer.nodeType === 3 ? range.startContainer.textContent.substring(0, range.startOffset) : '';
+                var lastAtIndex = text.lastIndexOf('@@');
+
+                if (lastAtIndex !== -1) {
+                    // Check if mention trigger is at start or preceded by whitespace
+                    var prevChar = lastAtIndex > 0 ? text.charAt(lastAtIndex - 1) : ' ';
+                    if (prevChar === ' ' || prevChar === '\n' || prevChar === '\r' || prevChar === '\t' || prevChar === '\u00A0' || lastAtIndex === 0) {
+                        var query = text.substring(lastAtIndex + 1);
+                        // If query contains spaces longer than 20 chars, dismiss
+                        if (!query.includes('\n') && query.length <= 25) {
+                            mentionState.active = true;
+                            mentionState.query = query.toLowerCase();
+                            mentionState.range = range.cloneRange();
+
+                            var filtered = $.grep(ticketSubscribers, function (sub) {
+                                return (sub.name && sub.name.toLowerCase().indexOf(mentionState.query) !== -1) ||
+                                       (sub.id && sub.id.toLowerCase().indexOf(mentionState.query) !== -1) ||
+                                       (sub.designation && sub.designation.toLowerCase().indexOf(mentionState.query) !== -1);
+                            });
+
+                            renderMentionPopup(filtered);
+                            return;
+                        }
+                    }
+                }
+
+                hideMentionPopup();
+            });
+
+            $('#submitStopTaskBtn').off('click').on('click', function () {
+                var remark = $('#stopRemarkInput').val().trim();
+                if (!remark) {
+                    $('#stopRemarkError').show();
+                    return;
+                }
+
+                $.post('@Url.Action("StopTask", "Ticket")', { ticketId: window.currentTicketToStop, remark: remark }, function (response) {
+                    if (response.success) {
+                        $('#stopTaskModal').modal('hide');
+                        location.reload();
+                    } else {
+                        Swal.fire({ icon: 'error', title: 'Error', text: response.message || "Failed to stop task." });
+                    }
+                });
+            });
+
+            // Real-time counter for active task timers
+            var $timers = $('#taskRunTimer, #taskRunTimerHeader, .workHistoryLiveTimer');
+            if ($timers.length > 0) {
+                var timerItems = [];
+                $timers.each(function() {
+                    var $el = $(this);
+                    var sec = parseInt($el.attr('data-initial-seconds') || $el.data('initial-seconds'));
+                    if (isNaN(sec)) {
+                        sec = 0;
+                    }
+                    timerItems.push({
+                        $el: $el,
+                        seconds: sec
+                    });
+                });
+
+                function formatTime(totalSec) {
+                    var hours = Math.floor(totalSec / 3600);
+                    var minutes = Math.floor((totalSec % 3600) / 60);
+                    var seconds = totalSec % 60;
+                    return (hours < 10 ? "0" + hours : hours) + ":" +
+                           (minutes < 10 ? "0" + minutes : minutes) + ":" +
+                           (seconds < 10 ? "0" + seconds : seconds);
+                }
+
+                function updateAllTimerDisplays() {
+                    $.each(timerItems, function(idx, item) {
+                        var formatted = formatTime(item.seconds);
+                        item.$el.text(formatted);
+                        if (item.$el.hasClass('workHistoryLiveTimer')) {
+                            var $tr = item.$el.closest('tr');
+                            if ($tr.length) {
+                                $tr.attr('data-tooltip', 'Session: ' + formatted);
+                            }
+                        }
+                    });
+                }
+
+                updateAllTimerDisplays();
+
+                setInterval(function() {
+                    $.each(timerItems, function(idx, item) {
+                        item.seconds++;
+                    });
+                    updateAllTimerDisplays();
+                }, 1000);
+            }
+
+            // Inline Approx Date picker & save handler
+            $('#btnEditApproxDate').on('click', function (e) {
+                e.preventDefault();
+                $('#approxDateStaticView').hide();
+                $('#approxDateEditView').css('display', 'inline-flex');
+                var $dp = $('#inlineApproxDatePicker');
+                if (window.initCustomDatePicker) {
+                    window.initCustomDatePicker($dp);
+                }
+                $dp.focus();
+            });
+
+            $('#btnSaveApproxDate').on('click', function (e) {
+                e.preventDefault();
+                var approxVal = $.trim($('#inlineApproxDatePicker').val());
+                if (!approxVal) {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Select Date',
+                        text: 'Please select an approx date before saving.',
+                        confirmButtonColor: '#3B7DFD'
+                    });
+                    return;
+                }
+
+                var $btn = $(this);
+                $btn.prop('disabled', true).text('Saving...');
+
+                $.ajax({
+                    url: '@Url.Action("UpdateApproxDate", "Ticket")',
+                    type: 'POST',
+                    data: {
+                        ticketId: @Model.TicketId,
+                        approxDate: approxVal
+                    },
+                    success: function (res) {
+                        $btn.prop('disabled', false).text('Save');
+                        if (res && res.success) {
+                            Swal.fire({
+                                icon: 'success',
+                                title: 'Updated!',
+                                text: 'Approx date updated successfully.',
+                                timer: 1200,
+                                showConfirmButton: false
+                            }).then(function () {
+                                location.reload();
+                            });
+                        } else {
+                            Swal.fire({
+                                icon: 'error',
+                                title: 'Error',
+                                text: (res && res.message) ? res.message : 'Failed to update approx date.',
+                                confirmButtonColor: '#3B7DFD'
+                            });
+                        }
+                    },
+                    error: function (xhr) {
+                        $btn.prop('disabled', false).text('Save');
+                        var msg = 'An unexpected error occurred.';
+                        if (xhr.responseText) {
+                            try {
+                                var err = JSON.parse(xhr.responseText);
+                                if (err && err.message) msg = err.message;
+                            } catch(e) {}
+                        }
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Error',
+                            text: msg,
+                            confirmButtonColor: '#3B7DFD'
+                        });
+                    }
+                });
+            });
+        });
+  </script>
+}
+
+<style>
+  /* ================= Ticket Details Page Modern UI Styling ================= */
+
+  /* Lock body scroll and fill viewport height ONLY on large desktop screens (above 1200px) */
+  @@media (min-width: 1201px) {
+    html, body {
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    .body-content {
+      height: calc(100vh - 60px);
+      overflow: hidden;
+      flex: 1 1 auto;
+    }
+
+    .footer {
+      display: none;
+    }
+
+    .ticket-page-wrapper {
+      padding: 14px 0 16px 0;
+      height: calc(100vh - 62px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+
+    .ticket-top-header {
+      flex-shrink: 0;
+      margin-bottom: 12px;
+    }
+
+    .ticket-main-grid-layout {
+      flex: 1 1 0;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .ticket-combined-card {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .ticket-card-left-content {
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 6px;
+    }
+
+    .ticket-card-right-details {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .details-outer-panel {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .details-inner-boxes {
+      flex: 1 1 0;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .ticket-col-activity {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .activity-card-container {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .activity-stream-scroll {
+      min-height: 0;
+    }
+  }
+
+  /* For screens <= 1200px, enable natural body scrolling and flexible layout */
+  @@media (max-width: 1200px) {
+    html, body {
+      overflow-y: auto;
+      overflow-x: hidden;
+      height: auto;
+      min-height: 100vh;
+    }
+
+    .body-content {
+      height: auto;
+      overflow: visible;
+      flex: 1 0 auto;
+    }
+
+    .ticket-page-wrapper {
+      height: auto;
+      overflow: visible;
+      padding: 16px 0;
+      display: block;
+    }
+
+    .ticket-main-grid-layout {
+      grid-template-columns: 1fr;
+      height: auto;
+      overflow: visible;
+      gap: 20px;
+    }
+
+    .ticket-combined-card {
+      height: auto;
+      overflow: visible;
+    }
+
+    .ticket-card-left-content {
+      height: auto;
+      overflow: visible;
+      max-height: none;
+    }
+
+    .ticket-card-right-details {
+      height: auto;
+      overflow: visible;
+    }
+
+    .details-outer-panel {
+      height: auto;
+      overflow: visible;
+    }
+
+    .details-inner-boxes {
+      height: auto;
+      overflow: visible;
+      max-height: none;
+    }
+
+    .ticket-col-activity {
+      height: auto;
+      overflow: visible;
+    }
+
+    .activity-card-container {
+      height: auto;
+      min-height: 480px;
+      overflow: visible;
+    }
+
+    .activity-stream-scroll {
+      min-height: 250px;
+      max-height: 450px;
+    }
+  }
+
+  .ticket-page-wrapper {
+    padding: 16px 0;
+  }
+
+  /* Top Subheader */
+  .ticket-top-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .ticket-breadcrumb-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .page-breadcrumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--gray, #64748b);
+  }
+
+    .page-breadcrumb a {
+      color: #475467;
+      text-decoration: none !important;
+      font-weight: 500;
+      transition: color 0.15s;
+    }
+
+      .page-breadcrumb a:hover {
+        color: var(--theme-color);
+      }
+
+    .page-breadcrumb .bc-sep {
+      color: var(--gray);
+      font-size: 12px;
+    }
+
+  .bc-ticket-badge {
+    background: rgba(59, 125, 253, 0.06);
+    color: var(--theme-color);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+
+  /* Top Actions */
+  .ticket-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn-top-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--white, var(--white));
+    color: #334155;
+    cursor: pointer;
+    text-decoration: none !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    transition: all 0.15s ease-in-out;
+  }
+
+    .btn-top-action:hover {
+      background: #f8fafc;
+      border-color: #cbd5e1;
+      color: var(--black, var(--black));
+    }
+
+  .btn-top-timer-start {
+    background: #10B981 !important;
+    border-color: #10B981 !important;
+    color: var(--white, var(--white)) !important;
+    font-weight: 600 !important;
+  }
+
+    .btn-top-timer-start:hover {
+      background: #059669 !important;
+      border-color: #059669 !important;
+    }
+
+  .btn-top-timer-stop {
+    background: #EAECF0 !important;
+    border: 1px solid #E2E8F0 !important;
+    color: #64748B !important;
+    font-weight: 600 !important;
+    font-size: 14px !important;
+    border-radius: 8px !important;
+    padding: 6px 14px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    cursor: pointer !important;
+    transition: all 0.15s ease-in-out !important;
+    box-shadow: none !important;
+  }
+
+    .btn-top-timer-stop:hover {
+      background: #E2E8F0 !important;
+      border-color: #CBD5E1 !important;
+      color: #334155 !important;
+    }
+
+  .timer-rec-icon-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 1;
+  }
+
+  /* 2-Column Outer Page Layout: Unified Card 60%, Activity Column 40% */
+  .ticket-main-grid-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+    gap: 20px;
+    align-items: stretch;
+    margin-bottom: 20px;
+  }
+
+  @@media (max-width: 1200px) {
+    .ticket-main-grid-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Unified White Card enclosing Content & Details Sidebar */
+  .ticket-combined-card {
+    background: var(--white, var(--white));
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 24px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 400px);
+    gap: 20px;
+    align-items: stretch;
+    box-sizing: border-box;
+    height: 100%;
+  }
+
+  @@media (max-width: 900px) {
+    .ticket-combined-card {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Left Area inside Unified Card */
+  .ticket-card-left-content {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+    .ticket-card-left-content::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .ticket-card-left-content::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 4px;
+    }
+
+    .ticket-card-left-content::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+  .ticket-title-block {
+    margin-bottom: 2px;
+  }
+
+  .ticket-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ticket-main-title {
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--black);
+    margin: 0;
+    line-height: 1.35;
+  }
+
+  .ticket-link-icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--gray);
+    font-size: 15px;
+    cursor: pointer;
+    padding: 4px;
+    transition: color 0.15s ease;
+  }
+
+    .ticket-link-icon-btn:hover {
+      color: var(--theme-color);
+    }
+
+  .ticket-meta-subtitle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--gray);
+    margin-top: 4px;
+  }
+
+  .ticket-meta-id {
+    color: var(--theme-color);
+    font-weight: 400;
+  }
+
+  .meta-dot {
+    color: #CBD5E1;
+  }
+
+  .ticket-inner-section {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .section-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0 8px 0;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .section-header-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--black);
+  }
+
+  .section-toggle-icon {
+    font-size: 12px;
+    color: var(--gray);
+    transition: transform 0.2s ease;
+  }
+
+  .section-card-header.collapsed .section-toggle-icon {
+    transform: rotate(-90deg);
+  }
+
+  .section-badge-count {
+    background: #F1F5F9;
+    color: #475569;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 10px;
+  }
+
+  .section-action-link {
+    background: transparent;
+    border: none;
+    color: var(--theme-color);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    transition: color 0.15s;
+  }
+
+    .section-action-link:hover {
+      color: var(--black);
+      text-decoration: underline;
+    }
+
+  .section-card-body {
+    padding: 6px 0 2px 0;
+  }
+
+  .ticket-details-content {
+    font-size: 14px;
+    line-height: 1.65;
+    color: #334155;
+    word-break: break-word;
+  }
+
+  .ticket-details-content ul {
+    list-style: disc outside !important;
+    padding-left: 24px !important;
+    margin: 8px 0 !important;
+  }
+
+  .ticket-details-content ol {
+    list-style: decimal outside !important;
+    padding-left: 24px !important;
+    margin: 8px 0 !important;
+  }
+
+  .ticket-details-content li {
+    list-style: inherit !important;
+    margin-bottom: 4px;
+  }
+
+  .ticket-details-content p {
+    margin: 0 0 8px 0;
+  }
+
+  .ticket-details-content b,
+  .ticket-details-content strong {
+    font-weight: 700;
+  }
+
+  .ticket-details-content i,
+  .ticket-details-content em {
+    font-style: italic;
+  }
+
+  .ticket-details-content a {
+    color: #2563eb;
+    text-decoration: underline;
+  }
+
+  /* Links Section Scrollbar */
+  #subTicketPanel,
+  #subTicketPanel .links-cards-list {
+    max-height: 385px;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding-right: 4px;
+    scrollbar-width: thin !important;
+    scrollbar-color: #94a3b8 #f1f5f9 !important;
+  }
+
+    #subTicketPanel::-webkit-scrollbar,
+    #subTicketPanel .links-cards-list::-webkit-scrollbar {
+      width: 7px !important;
+      display: block !important;
+    }
+
+    #subTicketPanel::-webkit-scrollbar-track,
+    #subTicketPanel .links-cards-list::-webkit-scrollbar-track {
+      background: #F1F5F9 !important;
+      border-radius: 6px !important;
+    }
+
+    #subTicketPanel::-webkit-scrollbar-thumb,
+    #subTicketPanel .links-cards-list::-webkit-scrollbar-thumb {
+      background: #94A3B8 !important;
+      border-radius: 6px !important;
+    }
+
+      #subTicketPanel::-webkit-scrollbar-thumb:hover,
+      #subTicketPanel .links-cards-list::-webkit-scrollbar-thumb:hover {
+        background: #64748B !important;
+      }
+
+  /* Right Area inside Unified Card (DETAILS Column) */
+  .ticket-card-right-details {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .details-outer-panel {
+    background: var(--bg-gray);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow: hidden;
+    height: 100%;
+    box-sizing: border-box;
+  }
+
+  .details-outer-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--black);
+    text-transform: uppercase;
+    margin: -14px -14px 0 -14px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .details-inner-boxes {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+    .details-inner-boxes::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .details-inner-boxes::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 4px;
+    }
+
+    .details-inner-boxes::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+  .work-history-table-wrap {
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    overflow-x: auto;
+    overflow-y: auto;
+    max-height: 250px;
+    width: 100%;
+    box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+    .work-history-table-wrap::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    .work-history-table-wrap::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 4px;
+    }
+
+      .work-history-table-wrap::-webkit-scrollbar-thumb:hover {
+        background-color: #94a3b8;
+      }
+
+    .work-history-table-wrap::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+  .details-side-card {
+    background: var(--white);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .side-card-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .side-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--black);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .side-header-icon {
+    color: var(--gray);
+    font-size: 14px;
+  }
+
+  .side-card-toggle-icon {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--gray);
+    transition: transform 0.2s ease;
+  }
+
+  .side-card-header.collapsed .side-card-toggle-icon {
+    transform: rotate(-90deg);
+  }
+
+  .side-card-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .side-info-row {
+    display: grid;
+    grid-template-columns: 130px 1fr;
+    align-items: center;
+    font-size: 14px;
+    gap: 8px;
+  }
+
+  .side-info-label {
+    color: var(--gray);
+    font-weight: 400;
+    white-space: nowrap;
+  }
+
+  .side-info-val {
+    color: var(--black);
+    font-weight: 400;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    justify-content: flex-start;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .side-val-icon {
+    font-size: 13px;
+  }
+
+  .text-truncate-val {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .side-user-avatar {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #EEF2FF;
+    color: var(--theme-color);
+    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .avatar-purple {
+    background: #F3E8FF;
+    color: #9333EA;
+  }
+
+  .avatar-blue {
+    background: #E0F2FE;
+    color: #2563EB;
+  }
+
+  /* Priority Dots */
+  .priority-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .dot-urgent {
+    background-color: #ef4444;
+  }
+
+  .dot-high {
+    background-color: #f59e0b;
+  }
+
+  .dot-medium {
+    background-color: #3b82f6;
+  }
+
+  .dot-low {
+    background-color: var(--gray, var(--gray));
+  }
+
+  /* Status Indicator Dots */
+  .status-indicator-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    background-color: #10B981;
+  }
+
+  /* Column 2 of Layout: ACTIVITY Stream & Quick Chat Composer */
+  .ticket-col-activity {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .activity-card-container {
+    background: var(--bg-gray);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    height: 100%;
+    min-height: 580px;
+    box-sizing: border-box;
+  }
+
+  .activity-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: -16px -16px 14px -16px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--white);
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+  }
+
+  .activity-header-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--black);
+    text-transform: uppercase;
+  }
+
+  .activity-stream-scroll {
+    flex: 1 1 auto;
+    min-height: 200px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+    .activity-stream-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .activity-stream-scroll::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 4px;
+    }
+
+  /* Activity Bottom Composer Area with Top Divider Border */
+  .activity-chat-bottom-wrap {
+    border-top: 1px solid var(--border-color);
+    margin: 14px -16px -16px -16px;
+    padding: 14px 16px 16px 16px;
+    background: var(--bg-gray);
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+    margin-top: auto;
+  }
+
+  /* Quick Chat Comment Input Box */
+  .activity-chat-input-box {
+    background: var(--white, var(--white));
+    border: 1px solid var(--border-color, #E2E8F0);
+    border-radius: 14px;
+    padding: 12px 14px 10px 14px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .chat-input-textarea-wrap {
+    width: 100%;
+  }
+
+  .chat-input-textarea {
+    width: 100%;
+    min-height: 52px;
+    max-height: 180px;
+    overflow-y: auto;
+    border: none !important;
+    outline: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    font-size: 14px;
+    color: var(--black, var(--black));
+    padding: 0;
+    margin: 0;
+    line-height: 1.5;
+    word-break: break-word;
+  }
+
+    .chat-input-textarea:empty:before {
+      content: attr(placeholder);
+      color: var(--gray);
+      font-weight: 400;
+      cursor: text;
+      display: block;
+    }
+
+    .chat-input-textarea h3 {
+      font-size: 17px;
+      font-weight: 700;
+      margin: 4px 0;
+    }
+
+    .chat-input-textarea p {
+      margin: 0 0 4px 0;
+    }
+
+    .chat-input-textarea ol {
+      list-style: decimal !important;
+      list-style-type: decimal !important;
+      padding-left: 24px !important;
+      margin: 6px 0 !important;
+    }
+
+      .chat-input-textarea ol > li {
+        list-style: decimal !important;
+        list-style-type: decimal !important;
+        display: list-item !important;
+        margin-bottom: 3px !important;
+      }
+
+    .chat-input-textarea ul {
+      list-style: disc !important;
+      list-style-type: disc !important;
+      padding-left: 24px !important;
+      margin: 6px 0 !important;
+    }
+
+      .chat-input-textarea ul > li {
+        list-style: disc !important;
+        list-style-type: disc !important;
+        display: list-item !important;
+        margin-bottom: 3px !important;
+      }
+
+    .chat-input-textarea img {
+      max-width: 100%;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      margin: 4px 0;
+    }
+
+  .chat-input-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-color);
+    gap: 6px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .chat-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    overflow: visible;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .toolbar-custom-dropdown {
+    position: relative !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    flex-shrink: 0 !important;
+  }
+
+    .toolbar-custom-dropdown.open {
+      z-index: 100090 !important;
+    }
+
+  .toolbar-custom-trigger {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 3px !important;
+    background: #ffffff !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 6px !important;
+    padding: 2px 6px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+    cursor: pointer !important;
+    user-select: none !important;
+    transition: all 0.15s ease-in-out !important;
+    line-height: 1 !important;
+    height: 25px !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+  }
+
+    .toolbar-custom-trigger:hover,
+    .toolbar-custom-dropdown.open .toolbar-custom-trigger {
+      background-color: #F8FAFC !important;
+      border-color: #CBD5E1 !important;
+      color: var(--black) !important;
+    }
+
+  .toolbar-dropdown-chevron {
+    transition: transform 0.2s ease !important;
+    display: inline-block !important;
+    flex-shrink: 0 !important;
+  }
+
+  .toolbar-custom-dropdown.open .toolbar-dropdown-chevron {
+    transform: rotate(180deg) !important;
+  }
+
+  .toolbar-custom-menu {
+    display: none !important;
+    position: absolute !important;
+    bottom: calc(100% + 6px) !important;
+    top: auto !important;
+    left: 0 !important;
+    right: auto !important;
+    min-width: 60px !important;
+    width: 60px !important;
+    height: auto !important;
+    max-height: 220px !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 8px !important;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08) !important;
+    z-index: 100099 !important;
+    padding: 4px !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    list-style: none !important;
+    overflow: visible !important;
+    animation: composerDropdownFadeIn 0.15s ease-out !important;
+  }
+
+  #colorDropdownWrap .toolbar-custom-menu {
+    min-width: 110px !important;
+    width: auto !important;
+  }
+
+  @@keyframes composerDropdownFadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .toolbar-custom-dropdown.open > .toolbar-custom-menu {
+    display: block !important;
+    visibility: visible !important;
+  }
+
+  .toolbar-custom-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    max-height: 28px !important;
+    line-height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+    border-radius: 6px !important;
+    margin: 0 0 2px 0 !important;
+    cursor: pointer !important;
+    user-select: none !important;
+    background: transparent !important;
+    transition: all 0.12s ease-in-out !important;
+    box-sizing: border-box !important;
+    position: static !important;
+  }
+
+  #colorDropdownWrap .toolbar-custom-item {
+    justify-content: flex-start !important;
+    gap: 8px !important;
+  }
+
+  .toolbar-custom-item:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .toolbar-custom-item:hover {
+    background-color: #F8FAFC !important;
+    color: var(--black) !important;
+  }
+
+  .toolbar-custom-item.selected {
+    background-color: rgba(59, 125, 253, 0.1) !important;
+    color: var(--theme-color) !important;
+    font-weight: 600 !important;
+  }
+
+  .color-item-dot {
+    width: 10px !important;
+    height: 10px !important;
+    border-radius: 50% !important;
+    display: inline-block !important;
+    flex-shrink: 0 !important;
+  }
+
+  .toolbar-divider {
+    width: 1px !important;
+    height: 15px !important;
+    background: #E2E8F0 !important;
+    display: inline-block !important;
+    margin: 0 2px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .toolbar-btn {
+    background: transparent;
+    border: none;
+    color: #334155;
+    font-size: 13px;
+    min-width: 22px;
+    width: 22px;
+    height: 24px;
+    padding: 0;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.12s ease;
+    user-select: none;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+    .toolbar-btn:hover {
+      background: #F1F5F9;
+      color: var(--black);
+    }
+
+    .toolbar-btn.active {
+      background: #EBF2FE !important;
+      color: #3B82F6 !important;
+      font-weight: 700 !important;
+      border-radius: 6px !important;
+    }
+
+      .toolbar-btn.active svg {
+        stroke: #3B82F6 !important;
+      }
+
+        .toolbar-btn.active svg text,
+        .toolbar-btn.active svg circle {
+          fill: #3B82F6 !important;
+        }
+
+  .toolbar-select-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    color: #334155;
+    font-weight: 500;
+    padding: 2px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+    .toolbar-select-btn:hover {
+      background: #F1F5F9;
+      color: var(--black);
+    }
+
+  .toolbar-color-wrap {
+    position: relative !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 22px !important;
+    height: 24px !important;
+    border-radius: 4px !important;
+    cursor: pointer !important;
+    transition: background-color 0.15s ease !important;
+    line-height: 1 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    flex-shrink: 0 !important;
+  }
+
+    .toolbar-color-wrap:hover {
+      background-color: #F1F5F9 !important;
+    }
+
+  .toolbar-color-dot {
+    width: 14px !important;
+    height: 14px !important;
+    border-radius: 50% !important;
+    display: inline-block !important;
+    pointer-events: none !important;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15) !important;
+    flex-shrink: 0 !important;
+    background: #3B82F6;
+  }
+
+  .toolbar-native-color-input {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    opacity: 0 !important;
+    cursor: pointer !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    z-index: 5 !important;
+  }
+
+  .btn-send-chat {
+    background: #3B82F6;
+    color: var(--white);
+    border: none;
+    border-radius: 8px;
+    height: 28px;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(59, 130, 246, 0.25);
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+    flex-shrink: 0;
+  }
+
+    .btn-send-chat:hover {
+      background: #2563EB;
+      opacity: 0.95;
+    }
+
+  /* Responsive screen styling for <= 768px */
+  @@media (max-width: 768px) {
+    .ticket-page-wrapper {
+      padding: 8px 0;
+    }
+
+    .ticket-top-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .ticket-top-actions {
+      width: 100%;
+      justify-content: flex-start;
+      gap: 6px;
+    }
+
+    .ticket-main-grid-layout {
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    .ticket-combined-card {
+      grid-template-columns: 1fr;
+      padding: 14px;
+      gap: 16px;
+    }
+
+    .ticket-card-left-content {
+      gap: 14px;
+    }
+
+    .ticket-main-title {
+      font-size: 18px;
+    }
+
+    .details-outer-panel {
+      padding: 12px;
+    }
+
+    .activity-card-container {
+      padding: 12px;
+      min-height: 420px;
+    }
+
+    .activity-card-header {
+      margin: -12px -12px 10px -12px;
+      padding: 10px 12px;
+    }
+
+    .activity-chat-bottom-wrap {
+      margin: 10px -12px -12px -12px;
+      padding: 10px 12px 12px 12px;
+    }
+
+    .activity-chat-input-box {
+      padding: 10px 12px 8px 12px;
+    }
+
+    .chat-input-toolbar {
+      gap: 4px;
+      row-gap: 8px;
+    }
+
+    .chat-toolbar-left {
+      gap: 2px;
+      row-gap: 6px;
+    }
+
+    .toolbar-btn {
+      min-width: 22px;
+      width: 22px;
+      height: 24px;
+    }
+
+    .btn-send-chat {
+      height: 28px;
+      padding: 0 12px;
+      font-size: 12px;
+      margin-left: auto;
+    }
+  }
+
+  /* Modern Edit Ticket Modal Popup & Full-Screen Backdrop */
+  .modal-backdrop {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    background-color: var(--black) !important;
+    z-index: 99990 !important;
+  }
+
+    .modal-backdrop.in {
+      opacity: 0.65 !important;
+      filter: alpha(opacity=65) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+
+  .modern-ticket-modal.modal,
+  .modal {
+    text-align: center !important;
+    padding: 0 !important;
+    overflow-y: auto !important;
+    z-index: 100000 !important;
+  }
+
+    .modern-ticket-modal.modal:before {
+      content: '';
+      display: inline-block;
+      height: 100%;
+      vertical-align: middle;
+      margin-right: -4px;
+    }
+
+    .modern-ticket-modal.modal.in {
+      display: inline-block !important;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+  .modern-ticket-modal .modal-dialog {
+    display: inline-block !important;
+    text-align: left !important;
+    vertical-align: middle !important;
+    max-width: 1040px !important;
+    width: 92% !important;
+    margin: 30px auto !important;
+    position: relative !important;
+    z-index: 100005 !important;
+  }
+
+    .modern-ticket-modal .modal-dialog.modal-dialog-compact {
+      max-width: 600px !important;
+      width: 600px !important;
+    }
+
+  @@media (max-width: 650px) {
+    .modern-ticket-modal .modal-dialog.modal-dialog-compact {
+      max-width: 95% !important;
+      width: 95% !important;
+    }
+  }
+
+  .modern-ticket-modal .modal-content {
+    border-radius: 16px !important;
+    border: 1px solid var(--border-color, #EAECF0) !important;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35) !important;
+    background: var(--white) !important;
+    overflow: hidden;
+  }
+
+  .activity-modal-footer {
+    display: flex;
+    gap: 14px;
+    padding: 24px !important;
+    margin: 24px -24px -24px -24px !important;
+    background: #ffffff !important;
+    border-top: 1px solid var(--border-color, #EAECF0) !important;
+    position: relative !important;
+    z-index: 100099 !important;
+  }
+
+  .modern-ticket-modal .modal-header {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 24px !important;
+    border-bottom: 1px solid var(--border-color, #E2E8F0) !important;
+    background: var(--white) !important;
+    position: relative !important;
+    z-index: 100099 !important;
+  }
+
+    .modern-ticket-modal .modal-header:before,
+    .modern-ticket-modal .modal-header:after {
+      display: none !important;
+    }
+
+  .modern-ticket-modal .modal-title {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    color: var(--black) !important;
+    margin: 0 !important;
+    line-height: 1.2 !important;
+  }
+
+  .modern-ticket-modal .modal-actions-right {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 16px !important;
+    position: relative !important;
+    z-index: 100099 !important;
+  }
+
+  .btn-modal-top-save {
+    padding: 10px 30px !important;
+    position: relative !important;
+    z-index: 100099 !important;
+  }
+
+  .modern-modal-close {
+    background: transparent !important;
+    border: none !important;
+    color: var(--gray) !important;
+    padding: 4px !important;
+    cursor: pointer !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    line-height: 1 !important;
+    transition: color 0.15s ease !important;
+    opacity: 1 !important;
+    position: relative !important;
+    z-index: 100099 !important;
+  }
+
+    .modern-modal-close:hover {
+      color: var(--black) !important;
+    }
+
+  .modern-ticket-modal .modal-body {
+    padding: 24px !important;
+    background: var(--white) !important;
+    max-height: calc(88vh - 80px) !important;
+    overflow-y: auto !important;
+  }
+
+  /* Universal Select2 Popups Styling */
+  select.select2-offscreen,
+  .modal select.select2-offscreen,
+  #ticketModal select.select2-offscreen {
+    display: none !important;
+    position: absolute !important;
+    left: -9999px !important;
+    width: 0 !important;
+    height: 0 !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  .modal .select2-container,
+  #ticketModal .select2-container {
+    width: 100% !important;
+  }
+
+    .modal .select2-container .select2-choice,
+    .modal .select2-choice,
+    .modal a.select2-choice,
+    #ticketModal .select2-container .select2-choice,
+    #ticketModal .select2-choice,
+    #ticketModal a.select2-choice {
+      height: 42px !important;
+      line-height: 40px !important;
+      border: 1px solid #E2E8F0 !important;
+      border-radius: 8px !important;
+      background-color: var(--white) !important;
+      background-image: none !important;
+      padding: 0 32px 0 14px !important;
+      font-size: 14px !important;
+      color: var(--black) !important;
+      display: block !important;
+      box-shadow: none !important;
+      transition: all 0.15s ease-in-out !important;
+      cursor: pointer !important;
+      position: relative !important;
+      box-sizing: border-box !important;
+    }
+
+      .modal .select2-container .select2-choice .select2-chosen,
+      .modal .select2-container .select2-choice > span,
+      .modal .select2-container .select2-choice > span:first-child,
+      .modal .select2-chosen,
+      .modal .select2-choice > span:first-child,
+      #ticketModal .select2-container .select2-choice .select2-chosen,
+      #ticketModal .select2-container .select2-choice > span:first-child,
+      #ticketModal .select2-chosen,
+      #ticketModal .select2-choice > span:first-child,
+      #ticketModal .select2-choice .select2-chosen {
+        font-size: 14px !important;
+        font-weight: 400 !important;
+        color: var(--black) !important;
+        line-height: 40px !important;
+        height: 40px !important;
+        margin: 0 !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        padding: 0 !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        text-align: left !important;
+        display: block !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+      }
+
+        /* Select2 Placeholder Text Color var(--gray) */
+        .modal .select2-container .select2-choice.select2-default,
+        .modal .select2-container .select2-choice.select2-default .select2-chosen,
+        .modal .select2-container .select2-choice .select2-chosen.select2-default,
+        .modal .select2-default,
+        #ticketModal .select2-container .select2-choice.select2-default,
+        #ticketModal .select2-container .select2-choice.select2-default .select2-chosen,
+        #ticketModal .select2-container .select2-choice .select2-chosen.select2-default,
+        #ticketModal .select2-default {
+          color: var(--gray) !important;
+          font-weight: 400 !important;
+        }
+
+      .modal .select2-container .select2-choice .select2-arrow,
+      #ticketModal .select2-container .select2-choice .select2-arrow {
+        background: transparent !important;
+        border-left: none !important;
+        width: 24px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        right: 8px !important;
+      }
+
+        .modal .select2-container .select2-choice .select2-arrow b,
+        #ticketModal .select2-container .select2-choice .select2-arrow b {
+          background: none !important;
+          border: none !important;
+          display: inline-block !important;
+          width: 7px !important;
+          height: 7px !important;
+          border-right: 2px solid var(--gray) !important;
+          border-bottom: 2px solid var(--gray) !important;
+          transform: rotate(45deg) translateY(-2px) !important;
+          transition: transform 0.2s ease !important;
+        }
+
+  .modal .select2-dropdown-open .select2-choice,
+  .modal .select2-container-active .select2-choice,
+  #ticketModal .select2-dropdown-open .select2-choice,
+  #ticketModal .select2-container-active .select2-choice {
+    border-color: #3B82F6 !important;
+    border-width: 1.5px !important;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+  }
+
+    .modal .select2-dropdown-open .select2-choice .select2-arrow b,
+    #ticketModal .select2-dropdown-open .select2-choice .select2-arrow b {
+      transform: rotate(-135deg) translateY(-2px) !important;
+    }
+
+  .select2-drop {
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 12px !important;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1) !important;
+    background: var(--white) !important;
+    padding: 8px !important;
+    margin-top: 4px !important;
+    z-index: 100050 !important;
+  }
+
+    .select2-drop .select2-search {
+      padding: 4px 4px 8px 4px !important;
+      position: relative !important;
+    }
+
+      .select2-drop .select2-search .select2-input {
+        height: 38px !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+        padding: 6px 12px 6px 34px !important;
+        font-size: 13px !important;
+        color: var(--black) !important;
+        background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'%3E%3C/circle%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'%3E%3C/line%3E%3C/svg%3E") no-repeat 10px center !important;
+        outline: none !important;
+        box-shadow: none !important;
+        width: 100% !important;
+      }
+
+        .select2-drop .select2-search .select2-input:focus {
+          border-color: #3B82F6 !important;
+        }
+
+    .select2-drop .select2-results {
+      max-height: 200px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      scrollbar-width: thin;
+      background: transparent !important;
+    }
+
+      .select2-drop .select2-results .select2-result,
+      .select2-drop .select2-results .select2-highlighted,
+      .select2-results .select2-highlighted,
+      .select2-results li {
+        background: transparent !important;
+        background-color: transparent !important;
+        margin-bottom: 2px !important;
+        padding: 0 !important;
+        color: inherit !important;
+      }
+
+      .select2-drop .select2-results .select2-result-label {
+        padding: 8px 12px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        color: #334155 !important;
+        border-radius: 6px !important;
+        transition: all 0.12s ease !important;
+        background: transparent !important;
+      }
+
+      .select2-drop .select2-results .select2-highlighted > .select2-result-label,
+      .select2-results .select2-highlighted > .select2-result-label {
+        background-color: rgba(59, 125, 253, 0.1) !important;
+        color: var(--theme-color) !important;
+        font-weight: 600 !important;
+      }
+
+      /* Mention Autocomplete Popup */
+      .mention-autocomplete-popup {
+        position: absolute;
+        z-index: 999999;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        min-width: 220px;
+        max-width: 320px;
+        max-height: 220px;
+        overflow-y: auto;
+        padding: 4px;
+        display: none;
+      }
+
+      .mention-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background-color 0.12s ease;
+        font-size: 13px;
+        color: #1e293b;
+        user-select: none;
+      }
+
+      .mention-item:hover,
+      .mention-item.selected {
+        background-color: #f1f5f9;
+        color: #2563eb;
+      }
+
+      .mention-item-avatar {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: #e0e7ff;
+        color: #4f46e5;
+        font-size: 11px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        text-transform: uppercase;
+      }
+
+      .mention-item-name {
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .mention-item-sub {
+        font-size: 11px;
+        color: #64748b;
+        margin-left: auto;
+        padding-left: 6px;
+      }
+
+      /* User mention pill badge in composer */
+      .user-mention, .user-mention-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        background: #EFF6FF;
+        color: #2563EB;
+        border: 1px solid #BFDBFE;
+        border-radius: 6px;
+        padding: 1px 7px 1px 5px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.4;
+        vertical-align: baseline;
+        user-select: all;
+      }
+</style>
+
+@{
+  bool canSeeApproxDate = User.CanSeeApproxDate();
+}
+
+<div class="ticket-page-wrapper">
+  <div id="ticketForgeryToken" style="display:none;">@Html.AntiForgeryToken()</div>
+
+  <!-- Top Subheader with Breadcrumbs & Action Buttons -->
+  <div class="ticket-top-header">
+    <div class="ticket-breadcrumb-wrap">
+      <span class="page-breadcrumb">
+        @* TODO: Added By Vishnu 29-10-2026 - Handle breadcrumb navigation when navigated from Reports page *@
+        @{
+          string fromListStr = ViewBag.FromList as string;
+          bool isFromReports = string.Equals(fromListStr, "reports", StringComparison.OrdinalIgnoreCase);
+          string backUrl = isFromReports
+              ? Url.Action("Index", "Reports", new { area = "" })
+              : (!string.IsNullOrEmpty(fromListStr)
+                  ? Url.Action("Index", "TicketCenter", new { area = "", listName = fromListStr })
+                  : Url.Action("Index", "TicketCenter", new { area = "", listName = (string)null }));
+          string backLabel = isFromReports ? "Reports" : "Tickets";
+        }
+        <a href="@backUrl" style="display: inline-flex; align-items: center; gap: 6px;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none" style="flex-shrink: 0;">
+            <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+            <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+            <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+            <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          <span>Dashboard</span>
+        </a>
+        <span class="bc-sep">></span>
+        <a href="@backUrl">@backLabel</a>
+        <span class="bc-sep">></span>
+        <span class="bc-ticket-badge">@Model.GetFormattedTicketId()</span>
+      </span>
+    </div>
+
+    <div class="ticket-top-actions" style="display: inline-flex; align-items: center; gap: 10px;">
+
+      <!-- Dynamic Activity Action Buttons -->
+      <div id="activityButtonsPanel" style="display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+        @Html.Action("ActivityButtons", "TicketActivity", new { ticketId = Model.TicketId })
+      </div>
+
+      <!-- Task Run Timer / Start / Stop Button -->
+      @if (!Model.IsLive && Model.ApprovedTask && Model.ApprovedDateTime.HasValue)
+      {
+        var isAnyRunning = (ViewBag.IsTaskRunning as bool?) ?? false;
+        var isMyTaskRunning = (ViewBag.IsMyTaskRunning as bool?) ?? false;
+        var activeRun = ViewBag.ActiveRun as TaskRun;
+        var isAssignedToCurrentUser = !string.IsNullOrEmpty(Model.AssignedTo) && Model.AssignedTo == User.Identity.GetUserId();
+
+        if (isAssignedToCurrentUser)
+        {
+
+          if (isAnyRunning && activeRun != null)
+          {
+            var initialSessionSeconds = (int)(DateTime.Now - activeRun.StartDateTime).TotalSeconds;
+            if (initialSessionSeconds < 0) { initialSessionSeconds = 0; }
+            var sessionTimeSpan = TimeSpan.FromSeconds(initialSessionSeconds);
+            var formattedSession = string.Format("{0:00}:{1:00}:{2:00}", (int)sessionTimeSpan.TotalHours, sessionTimeSpan.Minutes, sessionTimeSpan.Seconds);
+
+            <div style="display: inline-flex; align-items: center; border: 1px solid #BFDBFE; background: #EFF6FF; color: #1D4ED8; padding: 5px 12px; border-radius: 6px; font-size: 13px; font-weight: 600; gap: 6px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+              <span>Session: <span id="taskRunTimerHeader" data-initial-seconds="@initialSessionSeconds">@formattedSession</span></span>
+            </div>
+
+            <button type="button" class="btn-top-action btn-top-timer-stop" onclick="stopTaskRun(@Model.TicketId)" title="Stop Work Timer">
+              <span class="timer-rec-icon-wrap">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                  <circle cx="8" cy="8" r="8" fill="#DC2626" />
+                  <rect x="5.5" y="5.5" width="5" height="5" rx="1.2" fill="white" />
+                </svg>
+              </span>
+              <span>Stop Timer</span>
+            </button>
+          }
+          else
+          {
+            <div class="start-timer-popover-wrapper" style="position: relative; display: inline-block;">
+              <button type="button" class="btn-top-action btn-top-timer-start" id="btnStartTimerAction" onclick="handleStartTimerClick(event, @Model.TicketId)" title="Start Work Timer">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="8" /><line x1="12" y1="14" x2="12" y2="10" /><line x1="12" y1="2" x2="12" y2="5" /><line x1="9" y1="2" x2="15" y2="2" /></svg>
+                <span>Start Timer</span>
+              </button>
+
+              <!-- Shadcn Popover Card (anchored right below the button) -->
+              <div id="taskDurationPopover" class="shadcn-popover-card" style="display: none;" onclick="event.stopPropagation();">
+                <div class="shadcn-popover-header">
+                  <h4 class="shadcn-popover-title">Task Duration</h4>
+                </div>
+
+                <div class="shadcn-popover-estimate-box">
+                  <div class="shadcn-popover-estimate-top">
+                    <div class="shadcn-popover-clock-icon">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                    </div>
+                    <div class="shadcn-popover-estimate-info">
+                      <span class="shadcn-popover-estimate-label">ESTIMATED DURATION</span>
+                      <span class="shadcn-popover-estimate-val" id="taskDurationDisplayLabel">2h 30m</span>
+                      <span class="shadcn-popover-estimate-sub">Planned time</span>
+                    </div>
+                  </div>
+
+                  <div class="shadcn-popover-inputs-grid">
+                    <div class="shadcn-popover-field">
+                      <label>Hours (0 - 50)</label>
+                      <input type="number" id="taskDurationHours" min="0" max="50" value="2" onkeydown="if(event.key==='-'||event.key==='+'||event.key==='e'||event.key==='E'||event.key==='.') event.preventDefault();" oninput="updateTaskDurationDisplay();" onblur="if(this.value===''){this.value=0;updateTaskDurationDisplay();}" />
+                    </div>
+                    <div class="shadcn-popover-field">
+                      <label>Minutes (0 - 59)</label>
+                      <input type="number" id="taskDurationMinutes" min="0" max="59" step="5" value="30" onkeydown="if(event.key==='-'||event.key==='+'||event.key==='e'||event.key==='E'||event.key==='.') event.preventDefault();" oninput="updateTaskDurationDisplay();" onblur="if(this.value===''){this.value=0;updateTaskDurationDisplay();}" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="shadcn-popover-presets">
+                  <button type="button" class="shadcn-preset-pill" onclick="setTaskDurationValues(0, 30)">30m</button>
+                  <button type="button" class="shadcn-preset-pill" onclick="setTaskDurationValues(1, 0)">1h</button>
+                  <button type="button" class="shadcn-preset-pill" onclick="setTaskDurationValues(2, 30)">2h 30m</button>
+                  <button type="button" class="shadcn-preset-pill" onclick="setTaskDurationValues(4, 0)">4h</button>
+                  <button type="button" class="shadcn-preset-pill" onclick="setTaskDurationValues(8, 0)">8h</button>
+                </div>
+
+                <div class="shadcn-popover-footer">
+                  <button type="button" class="shadcn-popover-btn-cancel" onclick="closeTaskDurationPopover();">Cancel</button>
+                  <button type="button" class="shadcn-popover-btn-save" id="btnSaveTaskDuration" onclick="submitTaskDurationAndStart(@Model.TicketId);">Save</button>
+                </div>
+              </div>
+            </div>
+          }
+        }
+      }
+    </div>
+  </div>
+
+  <!-- 2-Column Main Content Grid -->
+  <div class="ticket-main-grid-layout">
+    <!-- Unified Main White Card (Contains Left Content + Details Sidebar Column) -->
+    <div class="ticket-combined-card">
+      <!-- Left Content: Title, Details, Attachments, Links -->
+      <div class="ticket-card-left-content">
+        <!-- Ticket Title & Subtitle -->
+        <div class="ticket-title-block">
+          <div class="ticket-title-row">
+            <h1 class="ticket-main-title">@Model.Title</h1>
+          </div>
+          <div class="ticket-meta-subtitle">
+            <span class="ticket-meta-id">@Model.GetFormattedTicketId()</span>
+            <span class="meta-dot">&bull;</span>
+            <span class="ticket-meta-time">@FormatTimeAgo(Model.CreatedDate.DateTime)</span>
+          </div>
+        </div>
+
+        <!-- Section 1: Details Collapsible -->
+        <div class="ticket-inner-section">
+          <div class="section-card-header" data-toggle="collapse" data-target="#collapseDetails">
+            <div class="section-header-title">
+              <i class="fa fa-chevron-down section-toggle-icon"></i>
+              <span>Details</span>
+            </div>
+          </div>
+          <div id="collapseDetails" class="collapse in">
+            <div class="section-card-body">
+              <div id="detailsText" class="ticket-details-content">
+                @Model.HtmlDetails()
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Attachments Collapsible -->
+        <div class="ticket-inner-section">
+          <div class="section-card-header" data-toggle="collapse" data-target="#collapseAttachments">
+            <div class="section-header-title">
+              <i class="fa fa-chevron-down section-toggle-icon"></i>
+              <span>Attachments</span>
+              <span class="section-badge-count" id="attachmentsCountBadge" style="display:none;">0</span>
+            </div>
+            <button type="button" class="section-action-link" onclick="openTicketActivityModal('ModifyAttachments', 'Add Attachemnt'); event.stopPropagation();">
+              <i class="fa fa-plus"></i> Add Attachment
+            </button>
+          </div>
+          <div id="collapseAttachments" class="collapse in">
+            <div class="section-card-body">
+              <div id="attachmentsPanel">
+                @Html.Action("TicketFiles", new { ticketId = Model.TicketId })
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 3: Links Collapsible -->
+        <div class="ticket-inner-section">
+          <div class="section-card-header" data-toggle="collapse" data-target="#collapseSubTickets">
+            <div class="section-header-title">
+              <i class="fa fa-chevron-down section-toggle-icon"></i>
+              <span>Links</span>
+              <span class="section-badge-count" id="linksCountBadge" style="display:none;">0</span>
+            </div>
+            <button type="button" class="section-action-link" onclick="openAddLinkModal(); event.stopPropagation();">
+              <i class="fa fa-plus"></i> Add Link
+            </button>
+          </div>
+          <div id="collapseSubTickets" class="collapse in">
+            <div class="section-card-body">
+              <div id="subTicketPanel">
+                @Html.Action("SubTickets", "Ticket", new { ticketId = Model.TicketId })
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 4: Work history Collapsible -->
+        @{
+          var taskRunsList = ViewBag.TaskRuns as IEnumerable<TaskRun>;
+        }
+        <div class="ticket-inner-section">
+          <div class="section-card-header" data-toggle="collapse" data-target="#collapseWorkHistory">
+            <div class="section-header-title">
+              <i class="fa fa-chevron-down section-toggle-icon"></i>
+              <span>Work history</span>
+            </div>
+            @if (taskRunsList != null && taskRunsList.Any())
+            {
+              <span class="section-action-link" style="color: #475569; font-weight: 600; cursor: default;" onclick="event.stopPropagation();">
+                Total Worked: <span style="color: #3B7DFD; font-weight: 700;">@ViewBag.WorkDuration</span>
+              </span>
+            }
+          </div>
+          <div id="collapseWorkHistory" class="collapse in">
+            <div class="section-card-body">
+              @if (taskRunsList != null && taskRunsList.Any())
+              {
+                <div class="work-history-table-wrap" style="border: 1px solid #CBD5E1; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.04); overflow: hidden;">
+                  <table class="kira-ticket-table" style="min-width: 100%; width: 100%; table-layout: auto; border: none; border-collapse: separate; border-spacing: 0;">
+                    <thead>
+                      <tr>
+                        <th style="background-color: #7B8BA3 !important; color: #ffffff !important; border-right: 1px solid rgba(255,255,255,0.3) !important; border-bottom: 1px solid #7B8BA3 !important; padding: 0 6px !important; height: 32px !important; line-height: 32px !important; font-size: 11.5px !important; font-weight: 700 !important; text-transform: uppercase; white-space: nowrap;" data-tooltip="Start">Start</th>
+                        <th style="background-color: #7B8BA3 !important; color: #ffffff !important; border-right: 1px solid rgba(255,255,255,0.3) !important; border-bottom: 1px solid #7B8BA3 !important; padding: 0 6px !important; height: 32px !important; line-height: 32px !important; font-size: 11.5px !important; font-weight: 700 !important; text-transform: uppercase; white-space: nowrap;" data-tooltip="Stop">Stop</th>
+                        <th style="background-color: #7B8BA3 !important; color: #ffffff !important; border-right: 1px solid rgba(255,255,255,0.3) !important; border-bottom: 1px solid #7B8BA3 !important; padding: 0 6px !important; height: 32px !important; line-height: 32px !important; font-size: 11.5px !important; font-weight: 700 !important; text-transform: uppercase; white-space: nowrap;" data-tooltip="By">By</th>
+                        <th style="background-color: #7B8BA3 !important; color: #ffffff !important; border-right: none !important; border-bottom: 1px solid #7B8BA3 !important; padding: 0 10px 0 6px !important; height: 32px !important; line-height: 32px !important; font-size: 11.5px !important; font-weight: 700 !important; text-transform: uppercase; white-space: nowrap;" data-tooltip="Remark">Remark</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @foreach (var run in taskRunsList.OrderByDescending(r => r.StartDateTime))
+                      {
+                        var isRunning = run.Status == "Running";
+                        var stopTimeStr = run.StopDateTime.HasValue ? run.StopDateTime.Value.ToString("d MMM (hh:mm tt)") : "Running";
+                        var startTimeStr = run.StartDateTime.ToString("d MMM (hh:mm tt)");
+
+                        var userMgr = DependencyResolver.Current.GetService<TicketDeskUserManager>();
+                        var starterInfo = userMgr != null ? userMgr.GetUserInfo(run.StartedBy) : null;
+                        var starterName = starterInfo != null ? starterInfo.DisplayName : run.StartedBy;
+
+                        var remarkText = !string.IsNullOrWhiteSpace(run.StopRemark) ? run.StopRemark : "-";
+
+                        var runDurSec = (int)((run.StopDateTime ?? DateTime.Now) - run.StartDateTime).TotalSeconds;
+                        if (runDurSec < 0) { runDurSec = 0; }
+                        var runTs = TimeSpan.FromSeconds(runDurSec);
+                        var sessionHoverTitle = "Session: " + string.Format("{0:00}:{1:00}:{2:00}", (int)runTs.TotalHours, runTs.Minutes, runTs.Seconds);
+                        var formattedRunTime = string.Format("{0:00}:{1:00}:{2:00}", (int)runTs.TotalHours, runTs.Minutes, runTs.Seconds);
+
+                        <tr data-tooltip="@sessionHoverTitle" data-placement="top" style="cursor: default;">
+                          <td style="border-right: 1px solid #E2E8F0 !important; border-bottom: 1px solid #E2E8F0 !important; padding: 5px 6px !important; font-size: 11.5px !important; white-space: nowrap;">@startTimeStr</td>
+                          <td style="border-right: 1px solid #E2E8F0 !important; border-bottom: 1px solid #E2E8F0 !important; padding: 5px 6px !important; font-size: 11.5px !important; white-space: nowrap; color: @(isRunning ? "#059669" : "inherit"); font-weight: @(isRunning ? "600" : "normal");">
+                            @if (isRunning)
+                            {
+                              <span class="workHistoryLiveTimer" data-initial-seconds="@runDurSec">@formattedRunTime</span>
+                            }
+                            else
+                            {
+                              @stopTimeStr
+                            }
+                          </td>
+                          <td style="border-right: 1px solid #E2E8F0 !important; border-bottom: 1px solid #E2E8F0 !important; padding: 5px 6px !important; font-size: 11.5px !important; white-space: nowrap; max-width: 90px; overflow: hidden; text-overflow: ellipsis;" data-tooltip="@starterName">@starterName</td>
+                          <td style="border-right: none !important; border-bottom: 1px solid #E2E8F0 !important; padding: 5px 10px 5px 6px !important; font-size: 11.5px !important; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" data-tooltip="@remarkText">@remarkText</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+              else
+              {
+                <div style="color: #94A3B8; font-size: 13px; text-align: center; padding: 6px 0;">No work history recorded yet.</div>
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Details Area inside Unified Card (Outer Grey Box with 3 White Cards) -->
+      <div class="ticket-card-right-details">
+        <div class="details-outer-panel">
+          <div class="details-outer-header">
+            <svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 19 19" fill="none">
+              <circle cx="9.08333" cy="9.08333" r="8.33333" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M9.08325 12.4167V8.66666" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M9.08325 5.75977V5.75143" stroke="var(--black)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>DETAILS</span>
+          </div>
+
+          <div class="details-inner-boxes">
+            <!-- Box 1: Properties Card -->
+            <div class="details-side-card">
+              <div class="side-card-rows">
+                <!-- Due Date -->
+                <div class="side-info-row">
+                  <span class="side-info-label">Due Date:</span>
+                  <div class="side-info-val">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                    <span>@(Model.DueDate.HasValue ? Model.DueDate.Value.ToString("MMM dd, yyyy") : "-")</span>
+                  </div>
+                </div>
+
+                <!-- Priority -->
+                @{
+                  var pStr = !string.IsNullOrWhiteSpace(Model.Priority) ? Model.Priority.Trim() : "Low";
+                  var dotClass = "dot-low";
+                  if (pStr.Equals("Urgent", StringComparison.OrdinalIgnoreCase) || pStr.Equals("Critical", StringComparison.OrdinalIgnoreCase)) { dotClass = "dot-urgent"; }
+                  else if (pStr.Equals("High", StringComparison.OrdinalIgnoreCase)) { dotClass = "dot-high"; }
+                  else if (pStr.Equals("Medium", StringComparison.OrdinalIgnoreCase)) { dotClass = "dot-medium"; }
+                }
+                <div class="side-info-row">
+                  <span class="side-info-label">Priority:</span>
+                  <div class="side-info-val">
+                    <span class="priority-dot @dotClass"></span>
+                    <span>@pStr</span>
+                  </div>
+                </div>
+
+                <!-- Status -->
+                <div class="side-info-row">
+                  <span class="side-info-label">Status:</span>
+                  <div class="side-info-val">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                      <circle cx="12" cy="12" r="9"></circle>
+                    </svg>
+                    <span style="color: #059669; font-weight: 500;">@Model.TicketStatus.GetDisplayName()</span>
+                  </div>
+                </div>
+
+                <!-- Type -->
+                <div class="side-info-row">
+                  <span class="side-info-label">Type:</span>
+                  <div class="side-info-val">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                      <line x1="8" y1="6" x2="21" y2="6"></line>
+                      <line x1="8" y1="12" x2="21" y2="12"></line>
+                      <line x1="8" y1="18" x2="21" y2="18"></line>
+                      <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                      <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                      <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                    </svg>
+                    <span>@(string.IsNullOrWhiteSpace(Model.TicketType) ? "-" : Model.TicketType)</span>
+                  </div>
+                </div>
+
+                <!-- Category -->
+                <div class="side-info-row">
+                  <span class="side-info-label">Category:</span>
+                  <div class="side-info-val">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                      <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                      <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                      <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+                      <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                    </svg>
+                    <span>@(string.IsNullOrWhiteSpace(Model.Category) ? "-" : Model.Category)</span>
+                  </div>
+                </div>
+
+                <!-- Project -->
+                <div class="side-info-row">
+                  <span class="side-info-label">Project:</span>
+                  <div class="side-info-val">
+                    @{
+                      string projColor = null;
+                      if (!string.IsNullOrEmpty(Model.ProjectColor))
+                      {
+                        projColor = Model.ProjectColor;
+                      }
+                      else if (Model.Project != null && !string.IsNullOrEmpty(Model.Project.ProjectColor))
+                      {
+                        projColor = Model.Project.ProjectColor;
+                      }
+                      if (string.IsNullOrEmpty(projColor)) { projColor = "#64748B"; }
+                    }
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="@projColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    <span class="text-truncate-val" title="@(Model.Project != null ? Model.Project.ProjectName : "-")">
+                      @(Model.Project != null ? Model.Project.ProjectName : "-")
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Module -->
+                <div class="side-info-row">
+                  <span class="side-info-label">Module:</span>
+                  <div class="side-info-val">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                      <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                      <polyline points="2 17 12 22 22 17"></polyline>
+                      <polyline points="2 12 12 17 22 12"></polyline>
+                    </svg>
+                    @{
+                      var modName = ViewBag.ModuleName as string;
+                    }
+                    <span class="text-truncate-val" title="@(!string.IsNullOrWhiteSpace(modName) ? modName : "-")">
+                      @(!string.IsNullOrWhiteSpace(modName) ? modName : "-")
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Box 2: Approvers Card -->
+            <div class="details-side-card">
+              <div class="side-card-header" data-toggle="collapse" data-target="#collapseApprovers" aria-expanded="true" aria-controls="collapseApprovers">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none">
+                  <path d="M11.25 6C11.25 3.92893 9.57107 2.25 7.5 2.25C5.42893 2.25 3.75 3.92893 3.75 6C3.75 8.07107 5.42893 9.75 7.5 9.75C9.57107 9.75 11.25 8.07107 11.25 6Z" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M2.25 15C2.25 12.1005 4.6005 9.75 7.5 9.75C8.96902 9.75 10.2971 10.3534 11.25 11.3258" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M9.75 13.875C9.75 13.875 10.7613 14.255 11.25 15.75C11.25 15.75 13.6324 12 15.75 11.25" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Approvers</span>
+                <i class="fa fa-chevron-down side-card-toggle-icon"></i>
+              </div>
+              <div id="collapseApprovers" class="collapse in">
+                <div class="side-card-rows">
+                  <!-- Created By -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Created By:</span>
+                    <div class="side-info-val">
+                      @{
+                        var createdInfo = Model.GetCreatedByInfo();
+                        var createdName = createdInfo != null ? createdInfo.DisplayName : (!string.IsNullOrEmpty(Model.CreatedBy) ? Model.CreatedBy : "-");
+                        var createdInit = !string.IsNullOrWhiteSpace(createdName) && createdName != "-" ? createdName.Substring(0, 1).ToLower() : "?";
+                      }
+                      @if (createdName != "-")
+                      {
+                        <span class="side-user-avatar avatar-blue">@createdInit</span>
+                        <span class="text-truncate-val" title="@createdName">@createdName</span>
+                      }
+                      else
+                      {
+                        <span>-</span>
+                      }
+                    </div>
+                  </div>
+
+                  <!-- Created Date -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Created Date:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      <span>@Model.CreatedDate.DateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                    </div>
+                  </div>
+
+                  <!-- Updated Date -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Updated Date:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      <span>@Model.LastUpdateDate.DateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                    </div>
+                  </div>
+
+                  <!-- Approved Date -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Approved Date:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      <span>@(Model.ApprovedDateTime.HasValue ? Model.ApprovedDateTime.Value.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt") : "-")</span>
+                    </div>
+                  </div>
+
+                  <!-- Approved By
+                  <div class="side-info-row">
+                      <span class="side-info-label">Approved By:</span>
+                      <div class="side-info-val">
+                          @{
+                              var setterInfo = Model.GetCurrentStatusSetByInfo();
+                              var setterName = setterInfo != null ? setterInfo.DisplayName : (!string.IsNullOrEmpty(Model.CurrentStatusSetBy) ? Model.CurrentStatusSetBy : "-");
+                              var setterInit = !string.IsNullOrWhiteSpace(setterName) && setterName != "-" ? setterName.Substring(0, 1).ToLower() : "?";
+                          }
+                          @if (setterName != "-")
+                          {
+                              <span class="side-user-avatar avatar-blue">@setterInit</span>
+                              <span class="text-truncate-val" title="@setterName">@setterName</span>
+                          }
+                          else
+                          {
+                              <span>-</span>
+                          }
+                      </div>
+                  </div> -->
+                  <!-- Received Date -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Received Date:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      <span>@(Model.ReceivedDate.HasValue ? Model.ReceivedDate.Value.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt") : "-")</span>
+                    </div>
+                  </div>
+
+                  @if (canSeeApproxDate)
+                  {
+                    <!-- Approx Date -->
+                    <div class="side-info-row" id="approxDateRow">
+                      <span class="side-info-label">Approx Date:</span>
+                      <div class="side-info-val" id="approxDateDisplayWrap" style="overflow: visible;">
+                        @if (Model.DueDate.HasValue)
+                        {
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                            <line x1="16" y1="2" x2="16" y2="6"></line>
+                            <line x1="8" y1="2" x2="8" y2="6"></line>
+                            <line x1="3" y1="10" x2="21" y2="10"></line>
+                          </svg>
+                          <span>@Model.DueDate.Value.ToString("MMM dd, yyyy")</span>
+                        }
+                        else
+                        {
+                          <div id="approxDateStaticView" style="display: inline-flex; align-items: center; gap: 8px;">
+                            <span style="color: #94A3B8;">Not Set</span>
+                            <button type="button" id="btnEditApproxDate" title="Set Approx Date" style="background: none; border: none; padding: 2px 4px; cursor: pointer; color: var(--theme-color); display: inline-flex; align-items: center; justify-content: center; border-radius: 4px;">
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                              </svg>
+                            </button>
+                          </div>
+                          <div id="approxDateEditView" style="display: none; align-items: center; gap: 6px; width: 100%;">
+                            <div style="position: relative; flex: 1; min-width: 120px;">
+                              <input type="text" id="inlineApproxDatePicker" class="custom-date-field" placeholder="Select date" autocomplete="off" style="height: 32px; width: 100%; border: 1px solid #CBD5E1; border-radius: 6px; padding: 4px 28px 4px 10px; font-size: 12.5px; color: var(--black); background: #fff;" />
+                              <span style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; color: #94A3B8; display: flex;">
+                                <svg width="14" height="14" viewBox="0 0 20 20" fill="none">
+                                  <path d="M13.3332 1.66663V4.99996M6.6665 1.66663V4.99996" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                                  <path d="M2.9165 7.57503H17.0832M17.5 7.08337V14.1667C17.5 16.6667 16.25 18.3334 13.3333 18.3334H6.66667C3.75 18.3334 2.5 16.6667 2.5 14.1667V7.08337C2.5 4.58337 3.75 2.91671 6.66667 2.91671H13.3333C16.25 2.91671 17.5 4.58337 17.5 7.08337Z" stroke="#94A3B8" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                              </span>
+                            </div>
+                            <button type="button" id="btnSaveApproxDate" style="height: 32px; padding: 0 12px; background: var(--theme-color); color: #fff; border: none; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;">Save</button>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <!-- Box 3: People Card -->
+            <div class="details-side-card">
+              <div class="side-card-header" data-toggle="collapse" data-target="#collapsePeople" aria-expanded="true" aria-controls="collapsePeople">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none">
+                  <path d="M12.375 15V13.4778C12.375 12.5461 11.9555 11.6324 11.1077 11.246C10.0736 10.7745 8.83341 10.5 7.5 10.5C6.16659 10.5 4.92638 10.7745 3.89226 11.246C3.04445 11.6324 2.625 12.5461 2.625 13.4778V15" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M16.375 15.0007V13.4785C16.375 12.5468 15.9555 11.6331 15.1077 11.2467C14.9123 11.1576 14.7094 11.0755 14.5 11.001" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <circle cx="7.5" cy="5.625" r="2.625" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M12.25 3.1084C13.3343 3.4311 14.125 4.43556 14.125 5.62469C14.125 6.81383 13.3343 7.81828 12.25 8.14099" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>People</span>
+                <i class="fa fa-chevron-down side-card-toggle-icon"></i>
+              </div>
+              <div id="collapsePeople" class="collapse in">
+                <div class="side-card-rows">
+                  <!-- Assigned To -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Assigned To:</span>
+                    <div class="side-info-val">
+                      @{
+                        var isUnassigned = string.IsNullOrWhiteSpace(Model.AssignedTo);
+                        var assignedInfo = !isUnassigned ? Model.GetAssignedToInfo() : null;
+                        var assignedDisplayName = (assignedInfo != null && !string.IsNullOrWhiteSpace(assignedInfo.DisplayName)) ? assignedInfo.DisplayName : (!isUnassigned ? Model.AssignedTo : "Unassigned");
+                        var assignInitial = (!isUnassigned && !string.IsNullOrWhiteSpace(assignedDisplayName)) ? assignedDisplayName.Substring(0, 1).ToLower() : null;
+                      }
+                      @if (!isUnassigned && !string.IsNullOrEmpty(assignInitial))
+                      {
+                        <span class="side-user-avatar avatar-purple">@assignInitial</span>
+                        <span class="text-truncate-val" title="@assignedDisplayName">@assignedDisplayName</span>
+                      }
+                      else
+                      {
+                        <span style="color: #94a3b8; font-size: 14px;">-</span>
+                      }
+                    </div>
+                  </div>
+
+                  <!-- Owner -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Owner:</span>
+                    <div class="side-info-val">
+                      @{
+                        var ownerInfo = Model.GetOwnerInfo();
+                        var ownerDisplayName = ownerInfo != null ? ownerInfo.DisplayName : "System";
+                        var ownerInitial = !string.IsNullOrWhiteSpace(ownerDisplayName) ? ownerDisplayName.Substring(0, 1).ToLower() : "?";
+                      }
+                      <span class="side-user-avatar avatar-blue">@ownerInitial</span>
+                      <span class="text-truncate-val" title="@ownerDisplayName">@ownerDisplayName</span>
+                    </div>
+                  </div>
+
+                  <!-- Subscribers -->
+                  <div class="side-info-row" style="align-items: flex-start;">
+                    <span class="side-info-label" style="padding-top: 2px;">Subscribers:</span>
+                    <div class="side-info-val" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+                      @if (Model.TicketSubscribers != null && Model.TicketSubscribers.Any())
+                      {
+                        foreach (var sub in Model.TicketSubscribers)
+                        {
+                          var subInfo = sub.GetSubscriberDisplayInfo();
+                          var subName = subInfo != null ? subInfo.DisplayName : (!string.IsNullOrEmpty(sub.SubscriberId) ? sub.SubscriberId : "-");
+                          var subInit = !string.IsNullOrWhiteSpace(subName) && subName != "-" ? subName.Substring(0, 1).ToLower() : "?";
+                          var avatarColor = (subInit.Length > 0 && "abcdefghijklm".Contains(subInit)) ? "avatar-purple" : "avatar-blue";
+                          <div style="display: flex; align-items: center; gap: 8px;">
+                            <span class="side-user-avatar @avatarColor">@subInit</span>
+                            <span class="text-truncate-val" title="@subName">@subName</span>
+                          </div>
+                        }
+                      }
+                      else
+                      {
+                        <span>-</span>
+                      }
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="details-side-card">
+              <div class="side-card-header" data-toggle="collapse" data-target="#collapseOthers" aria-expanded="true" aria-controls="collapseOthers">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <path d="M13.3332 1.66663V4.99996M6.6665 1.66663V4.99996" stroke="var(--black)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M2.9165 7.57503H17.0832M17.5 7.08337V14.1667C17.5 16.6667 16.25 18.3334 13.3333 18.3334H6.66667C3.75 18.3334 2.5 16.6667 2.5 14.1667V7.08337C2.5 4.58337 3.75 2.91671 6.66667 2.91671H13.3333C16.25 2.91671 17.5 4.58337 17.5 7.08337Z" stroke="var(--black)" stroke-width="1.5" stroke-miterlimit="10" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M13.0789 11.4167H13.0864M13.0789 13.9167H13.0864M9.99616 11.4167H10.0036M9.99616 13.9167H10.0036M6.91283 11.4167H6.92031M6.91283 13.9167H6.92031" stroke="var(--black)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Others</span>
+                <i class="fa fa-chevron-down side-card-toggle-icon"></i>
+              </div>
+              <div id="collapseOthers" class="collapse in">
+                <div class="side-card-rows">
+                  <!-- Status By -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Status By:</span>
+                    <div class="side-info-val">
+                      @{
+                        var statusByInfo = Model.GetCurrentStatusSetByInfo();
+                        var statusByName = statusByInfo != null ? statusByInfo.DisplayName : (!string.IsNullOrEmpty(Model.CurrentStatusSetBy) ? Model.CurrentStatusSetBy : "-");
+                        var statusByInit = !string.IsNullOrWhiteSpace(statusByName) && statusByName != "-" ? statusByName.Substring(0, 1).ToLower() : "?";
+                      }
+                      @if (statusByName != "-")
+                      {
+                        <span class="side-user-avatar avatar-blue">@statusByInit</span>
+                        <span class="text-truncate-val" title="@statusByName">@statusByName</span>
+                      }
+                      else
+                      {
+                        <span>-</span>
+                      }
+                    </div>
+                  </div>
+
+                  <!-- Status Date -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Status Date:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      <span>@Model.CurrentStatusDate.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt")</span>
+                    </div>
+                  </div>
+
+                  <!-- Estimated Duration -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Estimated Duration:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      @{
+                        var estDurationStr = "-";
+                        if (Model.EstimatedDuration.HasValue)
+                        {
+                          var totalMinutes = (int)Math.Round(Model.EstimatedDuration.Value * 60m);
+                          var h = totalMinutes / 60;
+                          var m = totalMinutes % 60;
+                          estDurationStr = string.Format("{0:00}:{1:00}", h, m);
+                        }
+                      }
+                      <span>@estDurationStr</span>
+                    </div>
+                  </div>
+
+                  <!-- Actual Duration -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Actual Duration:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      @{
+                        var actDurationStr = "-";
+                        if (ViewBag.WorkDuration != null && !string.IsNullOrWhiteSpace(ViewBag.WorkDuration as string) && (ViewBag.WorkDuration as string) != "-")
+                        {
+                          actDurationStr = ViewBag.WorkDuration as string;
+                        }
+                        else if (Model.ActualDuration.HasValue)
+                        {
+                          var totalMinutes = (int)Math.Round(Model.ActualDuration.Value * 60m);
+                          var h = totalMinutes / 60;
+                          var m = totalMinutes % 60;
+                          actDurationStr = string.Format("{0:00}:{1:00}", h, m);
+                        }
+                      }
+                      <span>@actDurationStr</span>
+                    </div>
+                  </div>
+
+                  <!-- Resolution Date -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Resolution Date:</span>
+                    <div class="side-info-val">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      <span>@(Model.ResolutionDate.HasValue ? Model.ResolutionDate.Value.LocalDateTime.ToString("MMM dd, yyyy hh:mm tt") : "-")</span>
+                    </div>
+                  </div>
+
+                  <!-- Required By -->
+                  <div class="side-info-row">
+                    <span class="side-info-label">Required By:</span>
+                    <div class="side-info-val">
+                      @{
+                        var reqUser = !string.IsNullOrEmpty(Model.RequiredBy) ? Model.RequiredBy : "-";
+                        try
+                        {
+                          var userManager = DependencyResolver.Current.GetService<TicketDeskUserManager>();
+                          if (userManager != null && !string.IsNullOrEmpty(Model.RequiredBy))
+                          {
+                            var uInfo = userManager.GetUserInfo(Model.RequiredBy);
+                            if (uInfo != null && !string.IsNullOrEmpty(uInfo.DisplayName))
+                            {
+                              reqUser = uInfo.DisplayName;
+                            }
+                          }
+                        }
+                        catch { }
+                        var reqInit = !string.IsNullOrWhiteSpace(reqUser) && reqUser != "-" ? reqUser.Substring(0, 1).ToLower() : "?";
+                      }
+                      @if (reqUser != "-")
+                      {
+                        <span class="side-user-avatar avatar-blue">@reqInit</span>
+                        <span class="text-truncate-val" title="@reqUser">@reqUser</span>
+                      }
+                      else
+                      {
+                        <span>-</span>
+                      }
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Column 2 of Layout: Right ACTIVITY Stream & Quick Chat Composer -->
+    <div class="ticket-col-activity">
+      <div class="activity-card-container">
+        <div class="activity-card-header">
+          <span class="activity-header-title">ACTIVITY</span>
+        </div>
+
+        <div class="activity-stream-scroll" id="eventPanel">
+          @Html.Action("TicketEvents", new { ticketId = Model.TicketId })
+        </div>
+
+        <!-- Bottom Message Input Area with Top Border Divider -->
+        <div class="activity-chat-bottom-wrap">
+          <div class="activity-chat-input-box">
+            <div class="chat-input-textarea-wrap" style="position: relative;">
+              <div id="quickCommentText" class="chat-input-textarea" contenteditable="true" placeholder="Type a message" data-ticket-id="@Model.TicketId"></div>
+              <div id="quickCommentMentionPopup" class="mention-autocomplete-popup"></div>
+            </div>
+            <div class="chat-input-toolbar">
+              <div class="chat-toolbar-left">
+                <!-- Font Size Custom Dropdown -->
+                <div class="toolbar-custom-dropdown" id="fontSizeDropdownWrap">
+                  <button type="button" class="toolbar-custom-trigger" onmousedown="event.preventDefault()" onclick="toggleComposerDropdown(event, 'fontSizeDropdownWrap')" title="Font size">
+                    <span id="currentFontSizeLabel">14</span>
+                    <svg class="toolbar-dropdown-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 2px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </button>
+                  <div class="toolbar-custom-menu">
+                    <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectFontSize(12)">12</div>
+                    <div class="toolbar-custom-item selected" onmousedown="event.preventDefault()" onclick="selectFontSize(14)">14</div>
+                    <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectFontSize(16)">16</div>
+                    <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectFontSize(18)">18</div>
+                    <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectFontSize(20)">20</div>
+                    <div class="toolbar-custom-item" onmousedown="event.preventDefault()" onclick="selectFontSize(24)">24</div>
+                  </div>
+                </div>
+
+                <span class="toolbar-divider"></span>
+
+                <!-- Bold -->
+                <button type="button" class="toolbar-btn" data-qc-cmd="bold" onmousedown="event.preventDefault()" onclick="formatBold()" title="Bold" style="font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14.5px; color: #334155;">B</button>
+
+                <!-- Italic -->
+                <button type="button" class="toolbar-btn" data-qc-cmd="italic" onmousedown="event.preventDefault()" onclick="formatItalic()" title="Italic" style="font-style: italic; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; font-weight: 700; color: #334155;">I</button>
+
+                <!-- Underline -->
+                <button type="button" class="toolbar-btn" data-qc-cmd="underline" onmousedown="event.preventDefault()" onclick="formatUnderline()" title="Underline" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; color: #334155;">U</button>
+
+                <!-- Strikethrough -->
+                <button type="button" class="toolbar-btn" data-qc-cmd="strikeThrough" onmousedown="event.preventDefault()" onclick="formatStrikethrough()" title="Strikethrough">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17.5 7.5C17.5 5.5 15.5 4 12 4C8.5 4 6.5 5.5 6.5 7.5C6.5 9.5 8 10.5 10 11H14"></path>
+                    <path d="M6.5 16.5C6.5 18.5 8.5 20 12 20C15.5 20 17.5 18.5 17.5 16.5C17.5 14.5 16 13.5 14 13H10"></path>
+                    <line x1="4" y1="12" x2="20" y2="12"></line>
+                  </svg>
+                </button>
+
+                <!-- Text Style / Heading -->
+                <button type="button" class="toolbar-btn" data-qc-cmd="heading" onmousedown="event.preventDefault()" onclick="formatHeading()" title="Heading format" style="font-family: 'Courier New', Courier, monospace, serif; font-size: 15.5px; font-weight: 700; color: #334155;">T</button>
+
+                <!-- Color Picker Native Spectrum Button -->
+                <div class="toolbar-color-wrap" title="Text Color">
+                  <span class="toolbar-color-dot" id="toolbarColorDot" style="background:#3B82F6;"></span>
+                  <input type="color" id="quickCommentNativeColorInput" class="toolbar-native-color-input" value="#3B82F6" />
+                </div>
+
+                <span class="toolbar-divider"></span>
+
+                <!-- Align Left -->
+                <button type="button" class="toolbar-btn" data-qc-align="left" onmousedown="event.preventDefault()" onclick="alignText('left')" title="Align Left">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round">
+                    <line x1="1.5" y1="3.5" x2="14.5" y2="3.5"></line>
+                    <line x1="1.5" y1="8" x2="9" y2="8"></line>
+                    <line x1="1.5" y1="12.5" x2="14.5" y2="12.5"></line>
+                  </svg>
+                </button>
+
+                <!-- Align Center -->
+                <button type="button" class="toolbar-btn" data-qc-align="center" onmousedown="event.preventDefault()" onclick="alignText('center')" title="Align Center">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round">
+                    <line x1="1.5" y1="3.5" x2="14.5" y2="3.5"></line>
+                    <line x1="4.25" y1="8" x2="11.75" y2="8"></line>
+                    <line x1="1.5" y1="12.5" x2="14.5" y2="12.5"></line>
+                  </svg>
+                </button>
+
+                <!-- Align Right -->
+                <button type="button" class="toolbar-btn" data-qc-align="right" onmousedown="event.preventDefault()" onclick="alignText('right')" title="Align Right">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round">
+                    <line x1="1.5" y1="3.5" x2="14.5" y2="3.5"></line>
+                    <line x1="7" y1="8" x2="14.5" y2="8"></line>
+                    <line x1="1.5" y1="12.5" x2="14.5" y2="12.5"></line>
+                  </svg>
+                </button>
+
+                <span class="toolbar-divider"></span>
+
+                <!-- Numbered List -->
+                <button type="button" class="toolbar-btn" data-qc-list="numbered" onmousedown="event.preventDefault()" onclick="insertListFormat('numbered')" title="Numbered List">
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="#334155">
+                    <text x="1" y="8" font-size="8.5" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">1</text>
+                    <text x="7" y="13.5" font-size="8.5" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">2</text>
+                    <text x="13" y="19" font-size="8.5" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">3</text>
+                  </svg>
+                </button>
+
+                <!-- Bulleted List -->
+                <button type="button" class="toolbar-btn" data-qc-list="bullet" onmousedown="event.preventDefault()" onclick="insertListFormat('bullet')" title="Bulleted List">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round">
+                    <circle cx="2" cy="3.5" r="0.75" fill="#334155" stroke="none"></circle>
+                    <line x1="5.5" y1="3.5" x2="14.5" y2="3.5"></line>
+                    <circle cx="2" cy="8" r="0.75" fill="#334155" stroke="none"></circle>
+                    <line x1="5.5" y1="8" x2="14.5" y2="8"></line>
+                    <circle cx="2" cy="12.5" r="0.75" fill="#334155" stroke="none"></circle>
+                    <line x1="5.5" y1="12.5" x2="14.5" y2="12.5"></line>
+                  </svg>
+                </button>
+
+                <span class="toolbar-divider"></span>
+
+                <!-- Insert Image -->
+                <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="insertImageFormat()" title="Insert Image">
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="#334155" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="1.5" y="1.5" width="15" height="15" rx="3"></rect>
+                    <circle cx="5.5" cy="5.5" r="1.1" fill="#334155" stroke="none"></circle>
+                    <path d="M16.5 13L12 8.5L4 16.5"></path>
+                    <path d="M12.5 16.5L9.5 13.5L8 15"></path>
+                  </svg>
+                </button>
+
+                <!-- Insert Link -->
+                <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="insertLinkFormat()" title="Insert Link">
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M7.5 10.5L10.5 7.5"></path>
+                    <path d="M8.5 5.5L9.8 4.2C11.1 2.9 13.2 2.9 14.5 4.2C15.8 5.5 15.8 7.6 14.5 8.9L13.2 10.2"></path>
+                    <path d="M9.5 12.5L8.2 13.8C6.9 15.1 4.8 15.1 3.5 13.8C2.2 12.5 2.2 10.4 3.5 9.1L4.8 7.8"></path>
+                  </svg>
+                </button>
+                <!-- Screen Capture & Annotation -->
+                <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="window.openScreenCapture('quickCommentText')" title="Capture Screen & Annotate (Arrows, Box, Text)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                    <circle cx="12" cy="13" r="4"></circle>
+                  </svg>
+                </button>
+
+                <!-- Screen Video Recording -->
+                @*<button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="window.openScreenRecordModal('quickCommentText')" title="Record Screen Video (with Audio)" style="position:relative;">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                          <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                      </svg>
+                  </button>*@
+              </div>
+
+              <!-- Send Button -->
+              <button type="button" class="btn-send-chat" id="btnSendQuickComment" onclick="submitQuickComment()">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 15 15" fill="none">
+                  <path fill-rule="evenodd" clip-rule="evenodd" d="M12.0828 1.05275C11.4211 1.17046 10.5267 1.46721 9.26214 1.8887L3.04132 3.96223C2.33418 4.19793 1.84994 4.36035 1.51195 4.52265C1.17641 4.68379 1.08712 4.79885 1.05274 4.8819C1.02375 4.95193 1.00623 5.02616 1.00083 5.10176C0.994439 5.19141 1.02284 5.33425 1.2509 5.62843C1.48061 5.92474 1.84109 6.28656 2.36816 6.81361L2.55658 7.00202C2.56559 7.01103 2.5745 7.01993 2.58331 7.02873C2.72705 7.17231 2.84411 7.28923 2.93554 7.42387C3.11459 7.68751 3.21622 7.99603 3.22892 8.31446C3.2354 8.47708 3.21076 8.64068 3.18049 8.84158C3.17863 8.85389 3.17676 8.86634 3.17487 8.87894C3.10872 9.31966 3.06264 9.62808 3.04129 9.86858C3.02005 10.1077 3.02776 10.2391 3.04886 10.3309C3.06371 10.3956 3.08327 10.4583 3.10717 10.5188L12.6263 0.999757C12.4835 0.997386 12.3061 1.01303 12.0828 1.05275ZM13.8617 0.471415C14.372 0.981665 14.3979 1.67763 14.2649 2.42538C14.1328 3.16803 13.8114 4.13218 13.4073 5.34425L11.2952 11.6803C11.0793 12.3282 10.9024 12.8589 10.7153 13.2515C10.5242 13.6526 10.2783 14.0086 9.86827 14.189C9.67744 14.273 9.47285 14.3213 9.26461 14.3315C8.81718 14.3535 8.43807 14.1451 8.08769 13.8717C7.74479 13.6043 7.34923 13.2087 6.86636 12.7258L6.6747 12.5342C6.4853 12.3448 6.43696 12.2996 6.38907 12.2675C6.28479 12.1977 6.16378 12.1569 6.0385 12.1493C5.98095 12.1458 5.9151 12.1525 5.64969 12.1885L5.58608 12.1972C5.16418 12.2544 4.8251 12.3004 4.55054 12.3209C4.27119 12.3418 4.01803 12.3401 3.77626 12.281C2.92829 12.0735 2.26976 11.4057 2.07426 10.5549C2.01852 10.3123 2.02043 10.0591 2.04521 9.78012C2.06956 9.5059 2.12035 9.16752 2.18354 8.7465L2.18595 8.73051C2.22448 8.47379 2.23194 8.41002 2.22971 8.35431C2.22446 8.22251 2.18239 8.09481 2.10828 7.98568C2.07696 7.93956 2.03305 7.8927 1.84949 7.70915L1.63623 7.49589C1.14011 6.99982 0.733754 6.59349 0.460577 6.24112C0.181198 5.88074 -0.0294224 5.4903 0.00336845 5.03061C0.0163961 4.84797 0.0587355 4.66863 0.128762 4.49945C0.305021 4.07363 0.668018 3.8186 1.07907 3.6212C1.481 3.4282 2.02618 3.24649 2.69177 3.02465L8.98874 0.925739C10.2008 0.521705 11.165 0.200314 11.9077 0.0682046C12.6555 -0.0648119 13.3514 -0.0388268 13.8617 0.471415ZM13.3334 1.70686L3.80205 11.2382C3.8698 11.2677 3.9406 11.2917 4.01389 11.3096C4.10543 11.332 4.23668 11.3416 4.47613 11.3237C4.71692 11.3057 5.02597 11.264 5.46759 11.2041L5.51521 11.1976C5.52821 11.1958 5.54106 11.1941 5.55377 11.1924C5.76154 11.164 5.93079 11.141 6.09872 11.1511C6.40138 11.1694 6.69371 11.2679 6.94562 11.4367C7.08538 11.5303 7.20608 11.6512 7.35425 11.7995C7.36333 11.8086 7.37251 11.8178 7.3818 11.8271L7.5493 11.9946C8.0623 12.5075 8.41442 12.8584 8.70275 13.0833C8.98932 13.3068 9.12895 13.337 9.21558 13.3327C9.30178 13.3285 9.38647 13.3085 9.46546 13.2737C9.54484 13.2388 9.65623 13.1494 9.81257 12.8213C9.96987 12.4912 10.1279 12.0199 10.3573 11.3317L12.4444 5.0708C12.8659 3.80633 13.1627 2.91193 13.2804 2.25023C13.3201 2.02696 13.3357 1.84961 13.3334 1.70686Z" fill="white" />
+                </svg>
+                <span>Send</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Ticket Action / Edit Ticket Modal Popup -->
+<div class="modal fade modern-ticket-modal" id="ticketModal" tabindex="-1" role="dialog" aria-labelledby="ticketModalLabel" data-backdrop="static" data-keyboard="false">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h4 class="modal-title" id="ticketModalLabel">Edit Ticket</h4>
+        <div class="modal-actions-right">
+          <button type="button" class="btn-modal-top-save btn" id="btnModalTopSave" onclick="$('#activityModalForm').submit();" style="display: none;">Save</button>
+          <button type="button" class="modern-modal-close" onclick="window.closeTicketModal();" data-dismiss="modal" aria-label="Close">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="modal-body" id="ticketModalBody">
+        <div class="text-center" style="padding:40px;">
+          <i class="fa fa-spinner fa-spin fa-2x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modern Modal for stopping task -->
+<style>
+  #stopTaskModal.modal {
+    text-align: center !important;
+    padding: 0 !important;
+    overflow-y: auto !important;
+    z-index: 100000 !important;
+  }
+
+    #stopTaskModal.modal:before {
+      content: '' !important;
+      display: inline-block !important;
+      height: 100% !important;
+      vertical-align: middle !important;
+      margin-right: -4px !important;
+    }
+
+  #stopTaskModal .modal-dialog {
+    display: inline-block !important;
+    vertical-align: middle !important;
+    text-align: left !important;
+    max-width: 440px !important;
+    width: 92% !important;
+    margin: 20px auto !important;
+    position: relative !important;
+    z-index: 100005 !important;
+  }
+
+  #stopTaskModal .modal-content {
+    border-radius: 16px;
+    border: 1px solid var(--border-color, #EAECF0) !important;
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.14), 0 4px 10px rgba(0, 0, 0, 0.04);
+    background: #FFFFFF;
+    padding: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+    text-align: left !important;
+  }
+
+  #stopTaskModal .stop-task-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px;
+    border-bottom: 1px solid #E2E8F0 !important;
+    margin: 0;
+    text-align: left !important;
+    background: #FFFFFF !important;
+  }
+
+  #stopTaskModal .stop-task-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #0F172A;
+    margin: 0;
+    line-height: 1.2;
+    text-align: left !important;
+  }
+
+  #stopTaskModal .stop-task-close {
+    background: transparent;
+    border: none;
+    padding: 4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #94A3B8;
+    transition: color 0.15s ease;
+    line-height: 1;
+    outline: none;
+  }
+
+    #stopTaskModal .stop-task-close:hover {
+      color: #0F172A;
+    }
+
+  #stopTaskModal .stop-task-body {
+    padding: 24px 24px 0 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left !important;
+  }
+
+  #stopTaskModal .stop-task-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #0F172A;
+    margin: 0;
+    text-align: left !important;
+    display: block !important;
+    width: 100% !important;
+  }
+
+  #stopTaskModal .stop-task-textarea {
+    width: 100% !important;
+    min-height: 90px;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    background: #FFFFFF;
+    padding: 10px 14px;
+    font-size: 14px;
+    color: #0F172A;
+    outline: none;
+    box-shadow: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    box-sizing: border-box;
+    text-align: left !important;
+    resize: vertical;
+    font-family: inherit;
+  }
+
+    #stopTaskModal .stop-task-textarea:focus {
+      border-color: #3B82F6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+    }
+
+    #stopTaskModal .stop-task-textarea::placeholder {
+      color: #CBD5E1;
+      opacity: 1;
+      text-align: left !important;
+    }
+
+  #stopTaskModal .stop-task-footer {
+    display: flex;
+    gap: 12px;
+    padding: 24px !important;
+    margin-top: 24px !important;
+    border-top: 1px solid var(--border-color, #EAECF0) !important;
+    background: #FFFFFF !important;
+  }
+
+  #stopTaskModal .btn-stoptask-cancel {
+    flex: 1;
+    background: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #E2E8F0;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+    height: 42px;
+    box-sizing: border-box;
+    text-decoration: none !important;
+  }
+
+    #stopTaskModal .btn-stoptask-cancel:hover {
+      background: #F8FAFC;
+      border-color: #CBD5E1;
+      color: #0F172A;
+    }
+
+  #stopTaskModal .btn-stoptask-submit {
+    flex: 1;
+  }
+</style>
+
+<div class="modal fade" id="stopTaskModal" tabindex="-1" role="dialog" aria-labelledby="stopTaskModalLabel" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="stop-task-header">
+        <h4 class="stop-task-title" id="stopTaskModalLabel">Stop Task</h4>
+        <button type="button" class="stop-task-close" data-dismiss="modal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="stop-task-body">
+        <label class="stop-task-label" for="stopRemarkInput">Remark:</label>
+        <textarea class="stop-task-textarea" id="stopRemarkInput" rows="3" placeholder="Server maintenance"></textarea>
+        <span id="stopRemarkError" class="text-danger" style="display:none; font-size: 12px; margin-top: 2px;">Remark is required.</span>
+      </div>
+      <div class="stop-task-footer">
+        <button type="button" class="btn-stoptask-cancel" data-dismiss="modal">Cancel</button>
+        <button type="button" class="btn-stoptask-submit btn" id="submitStopTaskBtn">Stop Task</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modern Add Link Modal Popup -->
+<style>
+  #addLinkModal.modal {
+    text-align: center !important;
+    padding: 0 !important;
+    overflow-y: auto !important;
+    z-index: 100000 !important;
+  }
+
+    #addLinkModal.modal:before {
+      content: '' !important;
+      display: inline-block !important;
+      height: 100% !important;
+      vertical-align: middle !important;
+      margin-right: -4px !important;
+    }
+
+  #addLinkModal .modal-dialog {
+    display: inline-block !important;
+    vertical-align: middle !important;
+    text-align: left !important;
+    max-width: 440px !important;
+    width: 92% !important;
+    margin: 20px auto !important;
+    position: relative !important;
+    z-index: 100005 !important;
+  }
+
+  #addLinkModal .modal-content {
+    border-radius: 16px;
+    border: 1px solid var(--border-color, #EAECF0) !important;
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.14), 0 4px 10px rgba(0, 0, 0, 0.04);
+    background: #FFFFFF;
+    padding: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+    text-align: left !important;
+  }
+
+  #addLinkModal .add-link-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px;
+    border-bottom: 1px solid #E2E8F0 !important;
+    margin: 0;
+    text-align: left !important;
+    background: #FFFFFF;
+  }
+
+  #addLinkModal .add-link-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #0F172A;
+    margin: 0;
+    line-height: 1.2;
+    text-align: left !important;
+  }
+
+  #addLinkModal .add-link-close {
+    background: transparent;
+    border: none;
+    padding: 4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #94A3B8;
+    transition: color 0.15s ease;
+    line-height: 1;
+    outline: none;
+  }
+
+    #addLinkModal .add-link-close:hover {
+      color: #0F172A;
+    }
+
+  #addLinkModal .add-link-body {
+    padding: 24px 24px 0 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    text-align: left !important;
+  }
+
+  #addLinkModal .add-link-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left !important;
+    align-items: flex-start !important;
+    width: 100%;
+  }
+
+  #addLinkModal .add-link-input {
+    width: 100% !important;
+    height: 42px;
+    line-height: 40px;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    background: #FFFFFF;
+    padding: 0 14px;
+    font-size: 14px;
+    color: #0F172A;
+    outline: none;
+    box-shadow: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    box-sizing: border-box;
+    text-align: left !important;
+  }
+
+    #addLinkModal .add-link-input:focus {
+      border-color: #3B82F6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+    }
+
+    #addLinkModal .add-link-input.has-error {
+      border-color: #EF4444;
+      background-color: #FEF2F2;
+    }
+
+    #addLinkModal .add-link-input::placeholder {
+      color: #CBD5E1;
+      opacity: 1;
+      text-align: left !important;
+    }
+
+  #addLinkModal .add-link-footer {
+    display: flex;
+    gap: 12px;
+    padding: 24px !important;
+    margin-top: 24px !important;
+    border-top: 1px solid var(--border-color, #EAECF0) !important;
+    background: #FFFFFF !important;
+  }
+
+  #addLinkModal .btn-add-link-cancel {
+    flex: 1;
+    background: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #E2E8F0;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+    height: 42px;
+    box-sizing: border-box;
+    text-decoration: none !important;
+  }
+
+    #addLinkModal .btn-add-link-cancel:hover {
+      background: #F8FAFC;
+      border-color: #CBD5E1;
+      color: #0F172A;
+    }
+
+  #addLinkModal .btn-add-link-save {
+    flex: 1;
+  }
+</style>
+
+<div class="modal fade" id="addLinkModal" tabindex="-1" role="dialog" aria-labelledby="addLinkModalTitle" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <input type="hidden" id="editingLinkId" value="" />
+      <div class="add-link-header">
+        <h4 class="add-link-title" id="addLinkModalTitle">Add Link</h4>
+        <button type="button" class="add-link-close" data-dismiss="modal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="add-link-body">
+        <div class="add-link-group">
+          <label class="add-link-label" for="newLinkTitle">Link Title</label>
+          <input type="text" id="newLinkTitle" class="add-link-input" placeholder="Title" autocomplete="off" />
+          <span id="addLinkTitleError" class="text-danger" style="display:none; font-size: 12px; margin-top: 2px;">Link Title is required.</span>
+        </div>
+        <div class="add-link-group">
+          <label class="add-link-label" for="newLinkUrl">Link</label>
+          <input type="text" id="newLinkUrl" class="add-link-input" placeholder="Add link here" autocomplete="off" />
+        </div>
+      </div>
+      <div class="add-link-footer">
+        <button type="button" class="btn-add-link-cancel" data-dismiss="modal">Cancel</button>
+        <button type="button" class="btn-add-link-save btn" id="btnSaveNewLink" onclick="submitAddLink();">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Shadcn Popover Styling -->
+<style>
+  .start-timer-popover-wrapper {
+    position: relative;
+    display: inline-block;
+  }
+
+  .shadcn-popover-card {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 320px;
+    background: #FFFFFF;
+    border: 1px solid #D1D5DB;
+    border-radius: 12px;
+    box-shadow: 0 20px 30px -6px rgba(15, 23, 42, 0.22), 0 10px 14px -4px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.05);
+    padding: 16px;
+    z-index: 2000;
+    animation: popoverFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    box-sizing: border-box;
+    text-align: left;
+  }
+
+  @@keyframes popoverFadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .shadcn-popover-header {
+    margin-bottom: 12px;
+  }
+
+  .shadcn-popover-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0F172A;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+
+  .shadcn-popover-estimate-box {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+  }
+
+  .shadcn-popover-estimate-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .shadcn-popover-clock-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #475569;
+    flex-shrink: 0;
+  }
+
+  .shadcn-popover-estimate-info {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .shadcn-popover-estimate-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748B;
+  }
+
+  .shadcn-popover-estimate-val {
+    font-size: 18px;
+    font-weight: 800;
+    color: #0F172A;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  .shadcn-popover-estimate-sub {
+    font-size: 11.5px;
+    color: #94A3B8;
+  }
+
+  .shadcn-popover-inputs-grid {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed #CBD5E1;
+  }
+
+  .shadcn-popover-field {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .shadcn-popover-field label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748B;
+    margin: 0;
+  }
+
+  .shadcn-popover-field input {
+    height: 32px;
+    width: 100%;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #0F172A;
+    background: #FFFFFF;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease;
+  }
+
+  .shadcn-popover-field input:focus {
+    border-color: #3B82F6;
+  }
+
+  .shadcn-popover-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .shadcn-preset-pill {
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #475569;
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .shadcn-preset-pill:hover {
+    background: #F1F5F9;
+    color: #0F172A;
+    border-color: #94A3B8;
+  }
+
+  .shadcn-popover-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .shadcn-popover-btn-cancel {
+    padding: 5px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #475569;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .shadcn-popover-btn-cancel:hover {
+    background: #F1F5F9;
+    color: #0F172A;
+  }
+
+  .shadcn-popover-btn-save {
+    padding: 6px 16px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #FFFFFF;
+    background: #3B82F6;
+    border: 1px solid #3B82F6;
+    border-radius: 6px;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(59, 130, 246, 0.3);
+    transition: all 0.15s ease;
+  }
+
+  .shadcn-popover-btn-save:hover {
+    background: #2563EB;
+    border-color: #2563EB;
+    color: #FFFFFF;
+  }
+</style>

@@ -1,0 +1,1728 @@
+@using System.Linq
+@using System.Collections.Generic
+@using System.Web.Mvc
+@using TicketDesk.Domain
+
+@model IEnumerable<TicketDesk.Domain.Mst_Module>
+
+@{
+    ViewBag.Title = "Module Management";
+}
+
+@section styles {
+    @Styles.Render("~/content/select2")
+    <style>
+        /* Container & Global Layout */
+        .modules-mgmt-container {
+            padding: 16px 0;
+            min-height: calc(100vh - 81px);
+        }
+
+        /* Top Bar: Breadcrumb + Search + Add Button */
+        .modules-topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .page-breadcrumb {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 14px;
+            color: #475467;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+
+        .page-breadcrumb a {
+            color: #475467;
+            text-decoration: none !important;
+            font-weight: 500;
+            transition: color 0.15s ease;
+        }
+
+        .page-breadcrumb a:hover {
+            color: var(--theme-color, #3B7DFD);
+        }
+
+        .page-breadcrumb .bc-sep {
+            color: #94A3B8;
+            font-size: 16px;
+            line-height: 1;
+            margin: 0 1px;
+        }
+
+        .page-breadcrumb .bc-current {
+            background: rgba(59, 125, 253, 0.06);
+            color: var(--theme-color, #3B7DFD);
+            font-size: 14px;
+            font-weight: 600;
+            padding: 5px 10px;
+            border-radius: 6px;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .modules-top-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* Search Box matching UserAdministration user-search-box */
+        .module-search-box {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            width: 235px;
+            height: 41px;
+        }
+
+        .module-search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #64748B;
+            pointer-events: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+        }
+
+        .module-search-input {
+            width: 100%;
+            height: 41px !important;
+            line-height: 39px !important;
+            padding: 0 14px 0 35px !important;
+            background: #ffffff;
+            border: 1px solid #D0D5DD;
+            border-radius: 8px;
+            font-size: 14px;
+            color: #101828;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            box-sizing: border-box;
+            font-family: inherit;
+        }
+
+        .module-search-input:focus {
+            border-color: var(--theme-color, #3B7DFD);
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+        }
+
+        .module-search-input::placeholder {
+            color: #94A3B8;
+            opacity: 1;
+        }
+
+        /* Add New Module Button matching btn-add-new-user */
+        .btn-add-new-module {
+            background: var(--theme-color, #3B7DFD);
+            color: #ffffff !important;
+            font-size: 13px;
+            font-weight: 600;
+            border-radius: 8px;
+            height: 41px !important;
+            line-height: 39px !important;
+            padding: 0 16px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            border: 1px solid var(--theme-color, #3B7DFD);
+            text-decoration: none !important;
+            transition: all 0.2s ease-in-out;
+            white-space: nowrap;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(79, 70, 229, 0.25);
+            outline: none;
+            box-sizing: border-box;
+        }
+
+        .btn-add-new-module:hover {
+            background-color: #ffffff;
+            color: var(--theme-color, #3B7DFD) !important;
+            border-color: var(--theme-color, #3B7DFD);
+        }
+
+        /* Main Table Card Structure matching ticket-table-card */
+        .modules-table-card {
+            background: #ffffff;
+            border: 1px solid var(--border-color, #EAECF0);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+        }
+
+        .modules-table-container {
+            width: 100%;
+            overflow-x: auto;
+            overflow-y: auto;
+            max-height: 675px;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 transparent;
+        }
+
+        .modules-table-container::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .modules-table-container::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .modules-table-container::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 6px;
+        }
+
+        .kira-ticket-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            margin: 0;
+            font-size: 14px;
+            border: none !important;
+        }
+
+        .kira-ticket-table thead th {
+            position: sticky !important;
+            top: 0 !important;
+            z-index: 10 !important;
+            background-color: var(--gray, #8C9BB0) !important;
+            border-top: none !important;
+            border-left: none !important;
+            border-right: 1px solid rgba(255, 255, 255, 0.25) !important;
+            border-bottom: 1px solid var(--gray, #8C9BB0) !important;
+            color: #ffffff !important;
+            font-size: 12px !important;
+            font-weight: 600 !important;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 0 14px !important;
+            height: 44px !important;
+            line-height: 44px !important;
+            vertical-align: middle !important;
+            white-space: nowrap !important;
+            text-align: left;
+        }
+
+        .kira-ticket-table thead th:last-child {
+            border-right: none !important;
+        }
+
+        .kira-ticket-table thead th.text-center,
+        .kira-ticket-table tbody td.text-center {
+            text-align: center !important;
+        }
+
+        .kira-ticket-table tbody td {
+            border-top: none !important;
+            border-left: none !important;
+            border-right: 1px solid var(--border-color, #EAECF0) !important;
+            border-bottom: 1px solid var(--border-color, #EAECF0) !important;
+            padding: 6px 14px !important;
+            vertical-align: middle !important;
+            font-size: 14px !important;
+            color: #475569;
+            background-color: #ffffff;
+            white-space: nowrap;
+        }
+
+        .kira-ticket-table tbody tr:hover td {
+            background-color: #f1f5f9 !important;
+        }
+
+        .kira-ticket-table tbody td:last-child {
+            border-right: none !important;
+        }
+        .meta-text-muted {
+            color: #94A3B8;
+        }
+
+        /* Action Buttons matching btn-row-action from _UserList.cshtml */
+        .module-actions-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .btn-row-action {
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            border: 1px solid var(--border-color, #EAECF0);
+            background: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: #64748B;
+            text-decoration: none !important;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            padding: 0;
+            outline: none;
+        }
+
+        .btn-row-action:hover {
+            background-color: #F8FAFC;
+            border-color: #CBD5E1;
+            color: #0F172A;
+        }
+
+        .btn-row-action.btn-row-delete:hover {
+            background-color: #FEF2F2;
+            border-color: #FCA5A5;
+            color: #EF4444;
+        }
+
+        .btn-row-action.btn-row-delete:hover svg {
+            stroke: #EF4444;
+        }
+
+        /* Footer matching table-card-footer */
+        .table-card-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 18px;
+            background-color: #ffffff;
+            border-top: 1px solid var(--border-color, #EAECF0);
+            font-size: 14px;
+            color: #64748b;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .table-card-footer .count-num {
+            font-weight: 500 !important;
+            color: #64748b !important;
+        }
+
+        .footer-right-pagination {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .rows-per-page-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #64748b;
+            font-weight: 500;
+        }
+
+        .rows-select-container {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .rows-select-container select,
+        .rows-select-container .number-select {
+            appearance: none !important;
+            -webkit-appearance: none !important;
+            -moz-appearance: none !important;
+            background-color: #ffffff !important;
+            border: 1px solid var(--border-color, #EAECF0) !important;
+            border-radius: 8px !important;
+            padding: 0 28px 0 12px !important;
+            font-size: 13px !important;
+            font-weight: 500 !important;
+            color: #0f172a !important;
+            height: 36px !important;
+            min-width: 68px !important;
+            cursor: pointer !important;
+            outline: none !important;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+            transition: all 0.15s ease-in-out !important;
+            line-height: normal !important;
+            display: inline-flex !important;
+            align-items: center !important;
+        }
+
+        .rows-select-container select:hover,
+        .rows-select-container .number-select:hover {
+            background-color: #f8fafc !important;
+            border-color: #cbd5e1 !important;
+            color: #0f172a !important;
+        }
+
+        .rows-select-container select:focus,
+        .rows-select-container .number-select:focus {
+            border-color: #3B7DFD !important;
+            box-shadow: 0 0 0 2px rgba(59, 125, 253, 0.15) !important;
+        }
+
+        .rows-select-container .fa-angle-down {
+            position: absolute;
+            right: 10px;
+            color: #64748b;
+            font-size: 13px;
+            font-weight: 600;
+            pointer-events: none;
+            transition: transform 0.2s ease;
+            display: inline-block;
+        }
+
+        .pagination {
+            margin: 0;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 6px;
+            list-style: none;
+            padding: 0;
+        }
+
+        .tbl-page-btn {
+            border-radius: 8px !important;
+            border: 1px solid var(--border-color, #EAECF0) !important;
+            color: #334155 !important;
+            background: #ffffff !important;
+            height: 38px !important;
+            min-width: 38px !important;
+            padding: 0 14px !important;
+            font-size: 14px !important;
+            font-weight: 500 !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            text-decoration: none !important;
+            line-height: normal !important;
+            box-shadow: none !important;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+            outline: none;
+        }
+
+        .tbl-page-btn:hover:not(:disabled):not(.active) {
+            background-color: #f8fafc !important;
+            border-color: #cbd5e1 !important;
+            color: #0f172a !important;
+        }
+
+        .tbl-page-btn.active {
+            background-color: #3B7DFD !important;
+            border-color: #3B7DFD !important;
+            color: #ffffff !important;
+            font-weight: 600 !important;
+            box-shadow: 0 1px 2px rgba(79, 70, 229, 0.2) !important;
+        }
+
+        .tbl-page-btn:disabled {
+            background-color: #ffffff !important;
+            border-color: var(--border-color, #EAECF0) !important;
+            color: #94A3B8 !important;
+            cursor: not-allowed !important;
+            opacity: 0.6 !important;
+        }
+
+        .tbl-page-ellipsis {
+            height: 38px;
+            min-width: 38px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color, #EAECF0);
+            background: #ffffff;
+            color: #98A2B3;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            padding: 0 8px;
+            box-sizing: border-box;
+        }
+
+        /* ========================================================
+           Create & Edit Module Modal Styling matching create-user-modal-card
+           ======================================================== */
+        .create-user-modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(15, 23, 42, 0.45);
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            z-index: 99999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            box-sizing: border-box;
+            animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @@keyframes modalFadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .create-user-modal-card {
+            background: #ffffff;
+            border-radius: 16px;
+            border: 1px solid var(--border-color, #EAECF0);
+            width: 100%;
+            max-width: 580px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            padding: 0;
+            box-sizing: border-box;
+            position: relative;
+            animation: modalSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+            max-height: 90vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        @@keyframes modalSlideUp {
+            from {
+                opacity: 0;
+                transform: translate(0, -25%);
+            }
+            to {
+                opacity: 1;
+                transform: translate(0, 0);
+            }
+        }
+
+        .create-user-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 24px;
+            border-bottom: 1px solid var(--border-color, #EAECF0);
+            background: #ffffff;
+            flex-shrink: 0;
+        }
+
+        .create-user-modal-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: var(--black);
+            margin: 0;
+            line-height: 1.2;
+        }
+
+        .create-user-modal-close {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            background: transparent;
+            border: none;
+            color: #98A2B3;
+            cursor: pointer;
+            padding: 0;
+            transition: all 0.15s ease;
+            outline: none;
+        }
+
+        .create-user-modal-close:hover {
+            background-color: #f1f5f9;
+            color: #101828;
+        }
+
+        .create-user-modal-body {
+            padding: 24px;
+            overflow-y: auto;
+            max-height: calc(90vh - 75px);
+        }
+
+        .form-row-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .form-row-grid-2 .form-group-custom {
+            margin-bottom: 0 !important;
+        }
+
+        .form-group-custom {
+            margin-bottom: 16px;
+            text-align: left;
+        }
+
+        .form-group-custom:last-of-type,
+        .form-group-custom:last-child {
+            margin-bottom: 0 !important;
+        }
+
+
+        .form-field-label .req-star {
+            color: #DC2626;
+            margin-left: 2px;
+        }
+
+        .form-field-input {
+            width: 100%;
+            height: 42px;
+            background: #ffffff;
+            border: 1px solid #D0D5DD;
+            border-radius: 8px;
+            padding: 0 14px;
+            font-size: 14px;
+            color: #101828;
+            box-sizing: border-box;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            font-family: inherit;
+        }
+
+        .form-field-input:focus {
+            border-color: #3B7DFD;
+            box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12);
+        }
+
+        .form-field-input::placeholder {
+            color: #98A2B3;
+            opacity: 1;
+        }
+
+        /* Select2 Modal Single Choice Styling matching UserAdministration */
+        .create-user-modal-card .select2-container {
+            width: 100% !important;
+            position: relative !important;
+            border: none !important;
+            background: transparent !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+        }
+
+        .create-user-modal-card .select2-container .select2-choice,
+        .create-user-modal-card .select2-container.select2-allowclear .select2-choice {
+            height: 42px !important;
+            line-height: 40px !important;
+            border: 1px solid #E2E8F0 !important;
+            border-radius: 8px !important;
+            background-color: #ffffff !important;
+            background-image: none !important;
+            padding: 0 32px 0 14px !important;
+            font-size:14px !important;
+            color: #101828 !important;
+            display: block !important;
+            box-shadow: none !important;
+            transition: all 0.15s ease-in-out !important;
+            cursor: pointer !important;
+            position: relative !important;
+            box-sizing: border-box !important;
+        }
+
+        .create-user-modal-card .select2-container .select2-choice .select2-chosen {
+            margin: 0 !important;
+            padding: 0 !important;
+            margin-right: 24px !important;
+            color: #98A2B3 !important;
+            font-weight: 400 !important;
+            font-size: 14px !important;
+            line-height: 40px !important;
+            text-align: left !important;
+            display: block !important;
+        }
+
+        .create-user-modal-card .select2-container.has-value .select2-choice .select2-chosen {
+            color: #101828 !important;
+        }
+
+        .create-user-modal-card .select2-container .select2-choice .select2-arrow {
+            background: transparent !important;
+            border-left: none !important;
+            width: 24px !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            right: 8px !important;
+        }
+
+        .create-user-modal-card .select2-container .select2-choice .select2-arrow b {
+            background: none !important;
+            border: none !important;
+            display: inline-block !important;
+            width: 7px !important;
+            height: 7px !important;
+            border-right: 2px solid #667085 !important;
+            border-bottom: 2px solid #667085 !important;
+            transform: rotate(45deg) translateY(-2px) !important;
+            transition: transform 0.2s ease !important;
+        }
+
+        .create-user-modal-card .select2-dropdown-open .select2-choice .select2-arrow b {
+            transform: rotate(-135deg) translateY(-2px) !important;
+        }
+
+        .create-user-modal-card .select2-container-active .select2-choice,
+        .create-user-modal-card .select2-dropdown-open .select2-choice {
+            border-color: #3b82f6 !important;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12) !important;
+        }
+
+        .create-user-modal-footer {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 24px -24px -24px -24px;
+            padding: 24px 24px 20px 24px;
+            border-top: 1px solid var(--border-color, #EAECF0);
+            background: #ffffff;
+        }
+
+        .btn-modal-cancel {
+            flex: 1;
+            height: 44px;
+            padding: 14px 30px 12px;
+            background: #ffffff;
+            border: 1px solid #D0D5DD;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #344054;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            outline: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn-modal-cancel:hover {
+            background: #F8FAFC;
+            border-color: #CBD5E1;
+            color: #0F172A;
+        }
+
+        .btn-modal-submit {
+            flex: 1;
+        }
+
+        .btn-modal-submit:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        /* ========================================================
+           Delete Confirmation Modal Styling matching delete-user-modal-dialog
+           ======================================================== */
+        .delete-user-modal-dialog {
+            background: #ffffff;
+            border-radius: 16px;
+            border: 1px solid var(--border-color, #EAECF0);
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.16), 0 4px 12px rgba(0, 0, 0, 0.05);
+            width: 100%;
+            max-width: 440px;
+            padding: 24px;
+            box-sizing: border-box;
+            text-align: center;
+            position: relative;
+            animation: modalSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .delete-modal-icon-wrap {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .delete-modal-icon-circle {
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            background-color: #FFDED9;
+            border: 6px solid #FFF2F0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+        }
+
+        .delete-modal-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #101828;
+            margin: 0 0 8px 0;
+        }
+
+        .delete-modal-subtitle {
+            font-size: 14px;
+            line-height: 1.5;
+            color: #475467;
+            margin: 0 0 24px 0;
+        }
+
+        .delete-modal-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .btn-delete-cancel,
+        .btn-delete-confirm {
+            flex: 1 1 0;
+            height: 44px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            outline: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            transition: all 0.15s ease-in-out;
+            font-family: inherit;
+        }
+
+        .btn-delete-cancel {
+            background: #ffffff;
+            border: 1px solid #D0D5DD;
+            color: #344054;
+        }
+
+        .btn-delete-cancel:hover {
+            background: #F8FAFC;
+            border-color: #CBD5E1;
+            color: #0F172A;
+        }
+
+        .btn-delete-confirm {
+            background: #D92D20;
+            border: 1px solid #D92D20;
+            color: #ffffff;
+        }
+
+        .btn-delete-confirm:hover {
+            background: #ffffff;
+            color: #D92D20;
+            border-color: #D92D20;
+        }
+
+        .btn-delete-confirm:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        @@media (max-width: 768px) {
+            .module-search-box {
+                width: 180px;
+            }
+        }
+    </style>
+}
+
+<main class="modules-mgmt-container">
+    <!-- Topbar with Breadcrumb and Controls -->
+    <div class="modules-topbar">
+        <div class="page-breadcrumb">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                <path d="M8 4H4.66667C4.29848 4 4 4.29848 4 4.66667V9.33333C4 9.70152 4.29848 10 4.66667 10H8C8.36819 10 8.66667 9.70152 8.66667 9.33333V4.66667C8.66667 4.29848 8.36819 4 8 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                <path d="M15.3333 4H12C11.6318 4 11.3333 4.29848 11.3333 4.66667V6.66667C11.3333 7.03486 11.6318 7.33333 12 7.33333H15.3333C15.7015 7.33333 16 7.03486 16 6.66667V4.66667C16 4.29848 15.7015 4 15.3333 4Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                <path d="M15.3333 10H12C11.6318 10 11.3333 10.2985 11.3333 10.6667V15.3333C11.3333 15.7015 11.6318 16 12 16H15.3333C15.7015 16 16 15.7015 16 15.3333V10.6667C16 10.2985 15.7015 10 15.3333 10Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+                <path d="M8 12.6667H4.66667C4.29848 12.6667 4 12.9651 4 13.3333V15.3333C4 15.7015 4.29848 16 4.66667 16H8C8.36819 16 8.66667 15.7015 8.66667 15.3333V13.3333C8.66667 12.9651 8.36819 12.6667 8 12.6667Z" stroke="#475467" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <a href="@Url.Action("Index", "TicketCenter")">Dashboard</a>
+            <span class="bc-sep">&rsaquo;</span>
+            <span>Settings</span>
+            <span class="bc-sep">&rsaquo;</span>
+            <span class="bc-current">Module Management</span>
+        </div>
+
+        <div class="modules-top-controls">
+            <!-- Search Box matching user-search-box -->
+            <div class="module-search-box">
+                <span class="module-search-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 20 20" fill="none">
+                        <path d="M17.5 17.5L13.875 13.875M15.8333 9.16667C15.8333 12.8486 12.8486 15.8333 9.16667 15.8333C5.48477 15.8333 2.5 12.8486 2.5 9.16667C2.5 5.48477 5.48477 2.5 9.16667 2.5C12.8486 2.5 15.8333 5.48477 15.8333 9.16667Z" stroke="#64748B" stroke-width="1.67" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <input type="text" id="txtModuleSearch" class="module-search-input" placeholder="Search module..." autocomplete="off" />
+            </div>
+
+            <!-- Add New Module Button matching btn-add-new-user -->
+            <button type="button" class="btn-add-new-module" id="btnOpenCreateModal">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Add New Module</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Table Card matching ticket-table-card -->
+    <div class="modules-table-card">
+        <div class="modules-table-container">
+            <table class="kira-ticket-table">
+                <thead>
+                    <tr>
+                        <th style="width: 28%;">MODULE NAME</th>
+                        <th style="width: 25%;">PROJECT NAME</th>
+                        <th style="width: 25%;">HEADER NAME</th>
+                        <th style="width: 12%;">DISPLAY ORDER</th>
+                        <th class="text-center" style="width: 10%;">ACTIONS</th>
+                    </tr>
+                </thead>
+                <tbody id="moduleTableBody">
+                    @if (Model != null && Model.Any())
+                    {
+                        foreach (var item in Model)
+                        {
+                            <tr class="module-row" data-id="@item.ID" data-project-id="@(item.ProjectID.HasValue ? item.ProjectID.Value.ToString() : "")" data-name="@(item.Name ?? "").Trim()">
+                                <td>
+                                    <span class="module-name-text">@item.Name</span>
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(item.ProjectName))
+                                    {
+                                        <span>@item.ProjectName</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="meta-text-muted">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(item.HeaderName))
+                                    {
+                                        <span>@item.HeaderName</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="meta-text-muted">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span>@(item.DisplayOrder.HasValue ? item.DisplayOrder.Value.ToString() : "-")</span>
+                                </td>
+                                <td class="text-center">
+                                    <div class="module-actions-cell">
+                                        <!-- Edit Pencil SVG matching _UserList.cshtml -->
+                                        <button type="button" class="btn-row-action btn-row-edit" data-id="@item.ID" title="Edit Module">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="13" viewBox="0 0 14 13" fill="none">
+                                                <path d="M12.7083 12.1548H8.125M0.625 12.1548L4.16667 11.3215L11.9107 3.57742C12.2362 3.25197 12.2362 2.72434 11.9107 2.3989L10.3809 0.869081C10.0555 0.54364 9.52783 0.54364 9.20242 0.869081L1.45833 8.61316L0.625 12.1548Z" stroke="#475569" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                                            </svg>
+                                        </button>
+                                        <!-- Delete Trash SVG matching _UserList.cshtml -->
+                                        <button type="button" class="btn-row-action btn-row-delete" data-id="@item.ID" title="Delete Module">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="14" viewBox="0 0 13 14" fill="none">
+                                                <path d="M2.08333 3.125L2.78429 11.1861C2.85918 12.0473 3.58018 12.7083 4.44469 12.7083H8.472C9.3365 12.7083 10.0575 12.0473 10.1323 11.1861L10.8333 3.125M4.58333 2.91667V2.29167C4.58333 1.37119 5.3295 0.625 6.25 0.625H6.66667C7.58717 0.625 8.33333 1.37119 8.33333 2.29167V2.91667M0.625 3.125H12.2917" stroke="#475569" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    else
+                    {
+                        <tr id="noModulesRow">
+                            <td colspan="5" style="text-align: center; padding: 36px 20px; color: #94A3B8;">
+                                No modules found.
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Table Pagination Footer matching table-card-footer -->
+        <div class="table-card-footer">
+            <div>
+                Showing <span class="count-num" id="lblShowingFrom">1</span> to <span class="count-num" id="lblShowingTo">@(Model != null ? Math.Min(14, Model.Count()) : 0)</span> of <span class="count-num" id="lblTotalCount">@(Model != null ? Model.Count() : 0)</span> Modules
+            </div>
+
+            <div class="footer-right-pagination">
+                <div class="rows-per-page-wrap">
+                    <span>Rows per page:</span>
+                    <div class="rows-select-container">
+                        <select id="selPageSize" class="number-select">
+                            <option value="14" selected>14</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                            <option value="0">All</option>
+                        </select>
+                        <i class="fa fa-angle-down"></i>
+                    </div>
+                </div>
+
+                <div id="modulePaginationControls"></div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- ========================================================
+     Create Module Modal Popup matching create-user-modal-card
+     ======================================================== -->
+<div id="createModuleModal" class="create-user-modal-backdrop" style="display: none;">
+    <div class="create-user-modal-card">
+        <div class="create-user-modal-header">
+            <h3 class="create-user-modal-title">Create a New Module</h3>
+            <button type="button" class="create-user-modal-close" id="btnCloseCreateModal" title="Close">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+
+        <div class="create-user-modal-body">
+            <form id="createModuleForm" autocomplete="off">
+                <div id="createErrorAlert" class="alert alert-danger" style="display: none; padding: 10px 14px; font-size: 13px; border-radius: 8px; margin-bottom: 16px;"></div>
+
+                <!-- Row 1: Module Name & Project Name -->
+                <div class="form-row-grid-2">
+                    <div class="form-group-custom">
+                        <label class="form-field-label">Module Name<span class="req-star">*</span></label>
+                        <input type="text" id="createModuleName" name="Name" class="form-field-input" placeholder="Enter role name" required autocomplete="off" />
+                    </div>
+                    <div class="form-group-custom">
+                        <label class="form-field-label">Project Name</label>
+                        <select id="createProjectID" name="ProjectID" class="form-field-input select2-dropdown" style="width: 100%;">
+                            <option value="">Select project</option>
+                            @if (ViewBag.ProjectList != null)
+                            {
+                                var projList = ((IEnumerable<SelectListItem>)ViewBag.ProjectList).ToList();
+                                var selProjId = ViewBag.SelectedProjectId != null ? ViewBag.SelectedProjectId.ToString() : null;
+                                foreach (var proj in projList)
+                                {
+                                    bool isSelected = proj.Selected || (selProjId != null && proj.Value == selProjId) || (projList.Count == 1);
+                                    <option value="@proj.Value" @(isSelected ? "selected=\"selected\"" : "")>@proj.Text</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Row 2: Header Name -->
+                <div class="form-group-custom">
+                    <label class="form-field-label">Header Name</label>
+                    <select id="createHeadGroup" name="HeadGroup" class="form-field-input select2-dropdown" style="width: 100%;">
+                        <option value="">Select header</option>
+                        @if (ViewBag.HeaderList != null)
+                        {
+                            foreach (var hdr in (IEnumerable<SelectListItem>)ViewBag.HeaderList)
+                            {
+                                <option value="@hdr.Value">@hdr.Text</option>
+                            }
+                        }
+                    </select>
+                </div>
+
+                <!-- Row 3: Display Order -->
+                <div class="form-group-custom">
+                    <label class="form-field-label">Display Order</label>
+                    <input type="number" id="createDisplayOrder" name="DisplayOrder" class="form-field-input" value="0" min="0" autocomplete="off" />
+                </div>
+
+                <!-- Footer Action Buttons -->
+                <div class="create-user-modal-footer">
+                    <button type="button" class="btn-modal-cancel" id="btnCancelCreateModal">Cancel</button>
+                    <button type="submit" class="btn-modal-submit btn" id="btnSubmitCreateModal">Create New Module</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ========================================================
+     Edit Module Modal Popup matching create-user-modal-card
+     ======================================================== -->
+<div id="editModuleModal" class="create-user-modal-backdrop" style="display: none;">
+    <div class="create-user-modal-card">
+        <div class="create-user-modal-header">
+            <h3 class="create-user-modal-title">Edit Module</h3>
+            <button type="button" class="create-user-modal-close" id="btnCloseEditModal" title="Close">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+
+        <div class="create-user-modal-body">
+            <form id="editModuleForm" autocomplete="off">
+                <input type="hidden" id="editModuleId" name="ID" />
+                <div id="editErrorAlert" class="alert alert-danger" style="display: none; padding: 10px 14px; font-size: 13px; border-radius: 8px; margin-bottom: 16px;"></div>
+
+                <!-- Row 1: Module Name & Project Name -->
+                <div class="form-row-grid-2">
+                    <div class="form-group-custom">
+                        <label class="form-field-label">Module Name<span class="req-star">*</span></label>
+                        <input type="text" id="editModuleName" name="Name" class="form-field-input" placeholder="Enter module name" required autocomplete="off" />
+                    </div>
+                    <div class="form-group-custom">
+                        <label class="form-field-label">Project Name</label>
+                        <select id="editProjectID" name="ProjectID" class="form-field-input select2-dropdown" style="width: 100%;">
+                            <option value="">Select project</option>
+                            @if (ViewBag.ProjectList != null)
+                            {
+                                foreach (var proj in (IEnumerable<SelectListItem>)ViewBag.ProjectList)
+                                {
+                                    <option value="@proj.Value">@proj.Text</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Row 2: Header Name -->
+                <div class="form-group-custom">
+                    <label class="form-field-label">Header Name</label>
+                    <select id="editHeadGroup" name="HeadGroup" class="form-field-input select2-dropdown" style="width: 100%;">
+                        <option value="">Select header</option>
+                        @if (ViewBag.HeaderList != null)
+                        {
+                            foreach (var hdr in (IEnumerable<SelectListItem>)ViewBag.HeaderList)
+                            {
+                                <option value="@hdr.Value">@hdr.Text</option>
+                            }
+                        }
+                    </select>
+                </div>
+
+                <!-- Row 3: Display Order -->
+                <div class="form-group-custom">
+                    <label class="form-field-label">Display Order</label>
+                    <input type="number" id="editDisplayOrder" name="DisplayOrder" class="form-field-input" placeholder="1" min="0" autocomplete="off" />
+                </div>
+
+                <!-- Footer Action Buttons -->
+                <div class="create-user-modal-footer">
+                    <button type="button" class="btn-modal-cancel" id="btnCancelEditModal">Cancel</button>
+                    <button type="submit" class="btn-modal-submit btn" id="btnSubmitEditModal">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ========================================================
+     Delete Module Confirmation Modal matching delete-user-modal-dialog
+     ======================================================== -->
+<div id="deleteModuleModal" class="create-user-modal-backdrop" style="display: none;">
+    <div class="delete-user-modal-dialog">
+        <div class="delete-modal-icon-wrap">
+            <div class="delete-modal-icon-circle">
+                <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M35.75 10.0834L34.6138 28.4627C34.3236 33.1585 34.1784 35.5064 33.0014 37.1945C32.4194 38.029 31.6702 38.7334 30.8013 39.2627C29.0439 40.3334 26.6915 40.3334 21.9867 40.3334C17.2757 40.3334 14.9202 40.3334 13.1616 39.2607C12.2921 38.7304 11.5427 38.0248 10.9609 37.1889C9.78427 35.4981 9.64233 33.1469 9.35845 28.4445L8.25 10.0834" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                    <path d="M5.5 10.0833H38.5M29.4355 10.0833L28.1839 7.50146C27.3526 5.78643 26.9369 4.92892 26.2198 4.3941C26.0608 4.27548 25.8923 4.16995 25.7162 4.07858C24.9222 3.66663 23.9692 3.66663 22.0633 3.66663C20.1095 3.66663 19.1326 3.66663 18.3254 4.09585C18.1465 4.19097 17.9758 4.30077 17.815 4.4241C17.0897 4.98058 16.6845 5.86947 15.8741 7.64726L14.7637 10.0833" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                    <path d="M17.4167 30.25L17.4167 19.25" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                    <path d="M26.5833 30.25L26.5833 19.25" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                </svg>
+            </div>
+        </div>
+
+        <h3 class="delete-modal-title">Confirm Module Deletion?</h3>
+        <p class="delete-modal-subtitle">
+            Are you sure you want to delete this module?<br />
+            This action cannot be undone.
+        </p>
+
+        <div id="deleteErrorAlert" class="alert alert-danger" style="display: none; padding: 10px 14px; font-size: 13px; border-radius: 8px; margin-bottom: 16px; text-align: left;"></div>
+
+        <form id="deleteModuleForm">
+            <input type="hidden" id="deleteModuleId" name="id" />
+            <div class="delete-modal-actions">
+                <button type="button" class="btn-delete-cancel" id="btnCancelDeleteModal">Cancel</button>
+                <button type="submit" class="btn-delete-confirm" id="btnConfirmDeleteModal">Delete</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section scripts {
+    @Scripts.Render("~/bundles/select2")
+    <script type="text/javascript">
+        $(document).ready(function () {
+            var currentPage = 1;
+
+            // Select2 helper color sync matching UserAdministration
+            function syncSelect2Colors() {
+                $('#createProjectID, #createHeadGroup, #editProjectID, #editHeadGroup').each(function () {
+                    var $sel = $(this);
+                    var val = $sel.val();
+                    var $container = $sel.siblings('.select2-container');
+                    var $chosen = $container.find('.select2-choice .select2-chosen');
+                    var text = ($chosen.text() || '').trim();
+                    if (!val || val === '' || text.indexOf('Select ') === 0) {
+                        $chosen.css('color', '#98A2B3');
+                        $container.removeClass('has-value');
+                    } else {
+                        $chosen.css('color', '#101828');
+                        $container.addClass('has-value');
+                    }
+                });
+            }
+
+            function initModalSelect2() {
+                if ($.fn.select2) {
+                    $('#createProjectID').select2({ placeholder: "Select project", width: '100%' });
+                    $('#createHeadGroup').select2({ placeholder: "Select header", width: '100%' });
+                    $('#editProjectID').select2({ placeholder: "Select project", width: '100%' });
+                    $('#editHeadGroup').select2({ placeholder: "Select header", width: '100%' });
+                    syncSelect2Colors();
+                }
+            }
+
+            $(document).on('change', '#createProjectID, #createHeadGroup, #editProjectID, #editHeadGroup', function () {
+                syncSelect2Colors();
+            });
+
+            initModalSelect2();
+
+            // ========================================================
+            // Pagination & Real-time Filter Logic with Ellipsis (...)
+            // ========================================================
+            function renderModuleGrid() {
+                var searchQuery = $.trim($("#txtModuleSearch").val()).toLowerCase();
+                var pageSize = parseInt($("#selPageSize").val(), 10);
+                if (!pageSize || pageSize <= 0) { pageSize = 999999; }
+
+                var $allRows = $("#moduleTableBody tr.module-row");
+                var $matchingRows = $allRows.filter(function () {
+                    if (!searchQuery) return true;
+                    var text = $(this).text().toLowerCase();
+                    return text.indexOf(searchQuery) !== -1;
+                });
+
+                var totalCount = $matchingRows.length;
+                var totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+
+                if (currentPage > totalPages) { currentPage = totalPages; }
+                if (currentPage < 1) { currentPage = 1; }
+
+                var startIdx = (currentPage - 1) * pageSize;
+                var endIdx = startIdx + pageSize;
+
+                $allRows.hide();
+
+                $matchingRows.slice(startIdx, endIdx).show();
+
+                if (totalCount === 0) {
+                    if (!$("#noModulesRow").length) {
+                        $("#moduleTableBody").append('<tr id="noModulesRow"><td colspan="5" style="text-align: center; padding: 36px 20px; color: #94A3B8;">No modules match your search.</td></tr>');
+                    } else {
+                        $("#noModulesRow").show();
+                    }
+                } else {
+                    $("#noModulesRow").hide();
+                }
+
+                var showingFrom = totalCount === 0 ? 0 : startIdx + 1;
+                var showingTo = Math.min(endIdx, totalCount);
+
+                $("#lblShowingFrom").text(showingFrom);
+                $("#lblShowingTo").text(showingTo);
+                $("#lblTotalCount").text(totalCount);
+
+                buildPaginationWithEllipses(totalPages);
+            }
+
+            // Builds page buttons with '...' ellipses matching PagedList / User accounts
+            function buildPaginationWithEllipses(totalPages) {
+                var $pager = $("#modulePaginationControls").empty();
+                if (totalPages <= 1) return;
+
+                var $ul = $('<ul class="pagination"></ul>');
+
+                // Previous Button
+                var $prev = $('<button type="button" class="tbl-page-btn">Previous</button>');
+                if (currentPage === 1) {
+                    $prev.prop("disabled", true);
+                } else {
+                    $prev.click(function () { currentPage--; renderModuleGrid(); });
+                }
+                $ul.append($('<li></li>').append($prev));
+
+                function addPageBtn(p) {
+                    var $btn = $('<button type="button" class="tbl-page-btn">' + p + '</button>');
+                    if (p === currentPage) {
+                        $btn.addClass("active");
+                    }
+                    $btn.click(function () {
+                        currentPage = p;
+                        renderModuleGrid();
+                    });
+                    $ul.append($('<li></li>').append($btn));
+                }
+
+                function addEllipsis() {
+                    $ul.append('<li><span class="tbl-page-ellipsis">...</span></li>');
+                }
+
+                if (totalPages <= 5) {
+                    for (var i = 1; i <= totalPages; i++) {
+                        addPageBtn(i);
+                    }
+                } else {
+                    addPageBtn(1);
+
+                    var start = Math.max(2, currentPage - 1);
+                    var end = Math.min(totalPages - 1, currentPage + 1);
+
+                    if (currentPage <= 3) {
+                        end = Math.min(totalPages - 1, 3);
+                    }
+                    if (currentPage >= totalPages - 2) {
+                        start = Math.max(2, totalPages - 2);
+                    }
+
+                    if (start > 2) {
+                        addEllipsis();
+                    }
+
+                    for (var j = start; j <= end; j++) {
+                        addPageBtn(j);
+                    }
+
+                    if (end < totalPages - 1) {
+                        addEllipsis();
+                    }
+
+                    addPageBtn(totalPages);
+                }
+
+                // Next Button
+                var $next = $('<button type="button" class="tbl-page-btn">Next</button>');
+                if (currentPage === totalPages) {
+                    $next.prop("disabled", true);
+                } else {
+                    $next.click(function () { currentPage++; renderModuleGrid(); });
+                }
+                $ul.append($('<li></li>').append($next));
+
+                $pager.append($ul);
+            }
+
+            // Search input keyup/input event
+            $("#txtModuleSearch").on("keyup input", function () {
+                currentPage = 1;
+                renderModuleGrid();
+            });
+
+            // Rows per page change event
+            $("#selPageSize").change(function () {
+                currentPage = 1;
+                renderModuleGrid();
+            });
+
+            renderModuleGrid();
+
+            // ========================================================
+            // Create Module Modal
+            // ========================================================
+            var $createModal = $("#createModuleModal");
+            var $createForm = $("#createModuleForm");
+            var $createErrorAlert = $("#createErrorAlert");
+            var $btnSubmitCreate = $("#btnSubmitCreateModal");
+
+            function openCreateModal() {
+                $("body").addClass("modal-open");
+                $createForm[0].reset();
+                $createErrorAlert.hide().empty();
+                var defaultProj = "@(ViewBag.SelectedProjectId ?? "")";
+                if (!defaultProj) {
+                    var $selectedOption = $("#createProjectID option[selected][value!='']");
+                    if ($selectedOption.length > 0) {
+                        defaultProj = $selectedOption.val();
+                    } else {
+                        var $validOpts = $("#createProjectID option[value!='']");
+                        if ($validOpts.length === 1) {
+                            defaultProj = $validOpts.val();
+                        }
+                    }
+                }
+                if (defaultProj) {
+                    $("#createProjectID").val(defaultProj);
+                }
+                if ($.fn.select2) {
+                    $("#createProjectID").select2("val", defaultProj || "");
+                    $("#createHeadGroup").select2("val", "");
+                    syncSelect2Colors();
+                }
+                $btnSubmitCreate.prop("disabled", false).text("Create New Module");
+                $createModal.fadeIn(180);
+            }
+
+            function closeCreateModal() {
+                $createModal.fadeOut(150);
+                $("body").removeClass("modal-open");
+                if ($.fn.select2) {
+                    $('#createProjectID').select2('close');
+                    $('#createHeadGroup').select2('close');
+                }
+            }
+
+            $("#btnOpenCreateModal").click(function (e) {
+                e.preventDefault();
+                openCreateModal();
+            });
+
+            $("#btnCloseCreateModal, #btnCancelCreateModal").click(function (e) {
+                e.preventDefault();
+                closeCreateModal();
+            });
+
+            $createForm.submit(function (e) {
+                e.preventDefault();
+                $createErrorAlert.hide().empty();
+
+                var nameVal = $.trim($("#createModuleName").val());
+                if (!nameVal) {
+                    var reqMsg = "Module Name is required.";
+                    $createErrorAlert.html(reqMsg).fadeIn(150);
+                    if (window.Swal) {
+                        Swal.fire({
+                            toast: true,
+                            position: 'top-end',
+                            icon: 'error',
+                            title: reqMsg,
+                            showConfirmButton: false,
+                            timer: 3500,
+                            backdrop: false
+                        });
+                    }
+                    return;
+                }
+
+                var projIdVal = $("#createProjectID").val() || "";
+
+                // Client-side pre-check for duplicates on the same project
+                var isDup = false;
+                $(".module-row").each(function () {
+                    var rName = $.trim($(this).attr("data-name") || $(this).find(".module-name-text").text()).toLowerCase();
+                    var rProj = $(this).attr("data-project-id") || "";
+                    if (rName === nameVal.toLowerCase() && rProj === projIdVal) {
+                        isDup = true;
+                        return false;
+                    }
+                });
+
+                if (isDup) {
+                    var dupMsg = "A module with the same name already exists for the selected project.";
+                    $createErrorAlert.html(dupMsg).fadeIn(150);
+                    if (window.Swal) {
+                        Swal.fire({
+                            toast: true,
+                            position: 'top-end',
+                            icon: 'error',
+                            title: dupMsg,
+                            showConfirmButton: false,
+                            timer: 3500,
+                            backdrop: false
+                        });
+                    }
+                    return;
+                }
+
+                $btnSubmitCreate.prop("disabled", true).text("Creating...");
+
+                var formData = {
+                    Name: nameVal,
+                    ProjectID: projIdVal || null,
+                    HeadGroup: $("#createHeadGroup").val() || null,
+                    DisplayOrder: $("#createDisplayOrder").val() || null
+                };
+
+                $.ajax({
+                    url: '@Url.Action("Create", "Modules")',
+                    type: 'POST',
+                    data: formData,
+                    success: function (res) {
+                        if (res && res.success) {
+                            closeCreateModal();
+                            window.location.reload();
+                        } else {
+                            $btnSubmitCreate.prop("disabled", false).text("Create New Module");
+                            var errMsg = res.message || "Failed to create module.";
+                            $createErrorAlert.html(errMsg).fadeIn(150);
+                            if (window.Swal) {
+                                Swal.fire({
+                                    toast: true,
+                                    position: 'top-end',
+                                    icon: 'error',
+                                    title: errMsg,
+                                    showConfirmButton: false,
+                                    timer: 3500,
+                                    backdrop: false
+                                });
+                            }
+                        }
+                    },
+                    error: function (xhr) {
+                        $btnSubmitCreate.prop("disabled", false).text("Create New Module");
+                        var msg = "An error occurred while creating module.";
+                        try {
+                            var r = JSON.parse(xhr.responseText);
+                            msg = r.message || msg;
+                        } catch (e) {}
+                        $createErrorAlert.html(msg).fadeIn(150);
+                        if (window.Swal) {
+                            Swal.fire({
+                                toast: true,
+                                position: 'top-end',
+                                icon: 'error',
+                                title: msg,
+                                showConfirmButton: false,
+                                timer: 3500,
+                                backdrop: false
+                            });
+                        }
+                    }
+                });
+            });
+
+            // ========================================================
+            // Edit Module Modal
+            // ========================================================
+            var $editModal = $("#editModuleModal");
+            var $editForm = $("#editModuleForm");
+            var $editErrorAlert = $("#editErrorAlert");
+            var $btnSubmitEdit = $("#btnSubmitEditModal");
+
+            $(document).on("click", ".btn-row-edit", function (e) {
+                e.preventDefault();
+                var moduleId = $(this).data("id");
+                if (!moduleId) return;
+
+                $("body").addClass("modal-open");
+                $editForm[0].reset();
+                $editErrorAlert.hide().empty();
+                $btnSubmitEdit.prop("disabled", true).text("Loading...");
+                $editModal.fadeIn(180);
+
+                $.ajax({
+                    url: '@Url.Action("GetModule", "Modules")',
+                    type: 'POST',
+                    data: { id: moduleId },
+                    success: function (res) {
+                        $btnSubmitEdit.prop("disabled", false).text("Save Changes");
+                        if (res && res.success && res.data) {
+                            var m = res.data;
+                            $("#editModuleId").val(m.ID);
+                            $("#editModuleName").val(m.Name);
+                            if ($.fn.select2) {
+                                $("#editProjectID").select2("val", m.ProjectID || "");
+                                $("#editHeadGroup").select2("val", m.HeadGroup || "");
+                                syncSelect2Colors();
+                            } else {
+                                $("#editProjectID").val(m.ProjectID || "");
+                                $("#editHeadGroup").val(m.HeadGroup || "");
+                            }
+                            $("#editDisplayOrder").val(m.DisplayOrder !== null ? m.DisplayOrder : "");
+                        } else {
+                            $editErrorAlert.html(res.message || "Failed to load module details.").fadeIn(150);
+                        }
+                    },
+                    error: function () {
+                        $btnSubmitEdit.prop("disabled", false).text("Save Changes");
+                        $editErrorAlert.html("Error loading module details.").fadeIn(150);
+                    }
+                });
+            });
+
+            function closeEditModal() {
+                $editModal.fadeOut(150);
+                $("body").removeClass("modal-open");
+                if ($.fn.select2) {
+                    $('#editProjectID').select2('close');
+                    $('#editHeadGroup').select2('close');
+                }
+            }
+
+            $("#btnCloseEditModal, #btnCancelEditModal").click(function (e) {
+                e.preventDefault();
+                closeEditModal();
+            });
+
+            $editForm.submit(function (e) {
+                e.preventDefault();
+                $editErrorAlert.hide().empty();
+
+                var moduleId = $("#editModuleId").val();
+                var nameVal = $.trim($("#editModuleName").val());
+
+                if (!nameVal) {
+                    var reqMsg = "Module Name is required.";
+                    $editErrorAlert.html(reqMsg).fadeIn(150);
+                    if (window.Swal) {
+                        Swal.fire({
+                            toast: true,
+                            position: 'top-end',
+                            icon: 'error',
+                            title: reqMsg,
+                            showConfirmButton: false,
+                            timer: 3500,
+                            backdrop: false
+                        });
+                    }
+                    return;
+                }
+
+                var projIdVal = $("#editProjectID").val() || "";
+
+                // Client-side pre-check for duplicates on the same project (excluding current editing module ID)
+                var isDup = false;
+                $(".module-row").each(function () {
+                    var rowId = $(this).attr("data-id");
+                    if (rowId == moduleId) return true; // skip current item
+                    var rName = $.trim($(this).attr("data-name") || $(this).find(".module-name-text").text()).toLowerCase();
+                    var rProj = $(this).attr("data-project-id") || "";
+                    if (rName === nameVal.toLowerCase() && rProj === projIdVal) {
+                        isDup = true;
+                        return false;
+                    }
+                });
+
+                if (isDup) {
+                    var dupMsg = "A module with the same name already exists for the selected project.";
+                    $editErrorAlert.html(dupMsg).fadeIn(150);
+                    if (window.Swal) {
+                        Swal.fire({
+                            toast: true,
+                            position: 'top-end',
+                            icon: 'error',
+                            title: dupMsg,
+                            showConfirmButton: false,
+                            timer: 3500,
+                            backdrop: false
+                        });
+                    }
+                    return;
+                }
+
+                $btnSubmitEdit.prop("disabled", true).text("Saving Changes...");
+
+                var formData = {
+                    ID: moduleId,
+                    Name: nameVal,
+                    ProjectID: projIdVal || null,
+                    HeadGroup: $("#editHeadGroup").val() || null,
+                    DisplayOrder: $("#editDisplayOrder").val() || null
+                };
+
+                $.ajax({
+                    url: '@Url.Action("Edit", "Modules")',
+                    type: 'POST',
+                    data: formData,
+                    success: function (res) {
+                        if (res && res.success) {
+                            closeEditModal();
+                            window.location.reload();
+                        } else {
+                            $btnSubmitEdit.prop("disabled", false).text("Save Changes");
+                            var errMsg = res.message || "Failed to save module.";
+                            $editErrorAlert.html(errMsg).fadeIn(150);
+                            if (window.Swal) {
+                                Swal.fire({
+                                    toast: true,
+                                    position: 'top-end',
+                                    icon: 'error',
+                                    title: errMsg,
+                                    showConfirmButton: false,
+                                    timer: 3500,
+                                    backdrop: false
+                                });
+                            }
+                        }
+                    },
+                    error: function (xhr) {
+                        $btnSubmitEdit.prop("disabled", false).text("Save Changes");
+                        var msg = "An error occurred while saving module.";
+                        try {
+                            var r = JSON.parse(xhr.responseText);
+                            msg = r.message || msg;
+                        } catch (e) {}
+                        $editErrorAlert.html(msg).fadeIn(150);
+                        if (window.Swal) {
+                            Swal.fire({
+                                toast: true,
+                                position: 'top-end',
+                                icon: 'error',
+                                title: msg,
+                                showConfirmButton: false,
+                                timer: 3500,
+                                backdrop: false
+                            });
+                        }
+                    }
+                });
+            });
+
+            // ========================================================
+            // Delete Module Confirmation Modal
+            // ========================================================
+            var $deleteModal = $("#deleteModuleModal");
+            var $deleteForm = $("#deleteModuleForm");
+            var $deleteErrorAlert = $("#deleteErrorAlert");
+            var $btnConfirmDelete = $("#btnConfirmDeleteModal");
+
+            $(document).on("click", ".btn-row-delete", function (e) {
+                e.preventDefault();
+                var moduleId = $(this).data("id");
+                if (!moduleId) return;
+
+                $("#deleteModuleId").val(moduleId);
+                $deleteErrorAlert.hide().empty();
+                $btnConfirmDelete.prop("disabled", false).text("Delete");
+                $("body").addClass("modal-open");
+                $deleteModal.fadeIn(180);
+            });
+
+            function closeDeleteModal() {
+                $deleteModal.fadeOut(150);
+                $("body").removeClass("modal-open");
+            }
+
+            $("#btnCancelDeleteModal").click(function (e) {
+                e.preventDefault();
+                closeDeleteModal();
+            });
+
+            $deleteForm.submit(function (e) {
+                e.preventDefault();
+                var moduleId = $("#deleteModuleId").val();
+                if (!moduleId) return;
+
+                $btnConfirmDelete.prop("disabled", true).text("Deleting...");
+                $deleteErrorAlert.hide().empty();
+
+                $.ajax({
+                    url: '@Url.Action("Delete", "Modules")',
+                    type: 'POST',
+                    data: { id: moduleId },
+                    success: function (res) {
+                        if (res && res.success) {
+                            closeDeleteModal();
+                            window.location.reload();
+                        } else {
+                            $btnConfirmDelete.prop("disabled", false).text("Delete");
+                            $deleteErrorAlert.html(res.message || "Failed to delete module.").fadeIn(150);
+                        }
+                    },
+                    error: function () {
+                        $btnConfirmDelete.prop("disabled", false).text("Delete");
+                        $deleteErrorAlert.html("An error occurred while deleting module.").fadeIn(150);
+                    }
+                });
+            });
+        });
+    </script>
+}

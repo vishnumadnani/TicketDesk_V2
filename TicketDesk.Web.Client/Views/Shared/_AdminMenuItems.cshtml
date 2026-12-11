@@ -1,0 +1,81 @@
+@using TicketDesk.Localization.Views.Shared
+@using TicketDesk.Web.Identity
+@using Microsoft.AspNet.Identity
+@{
+    var tdAccountManager = DependencyResolver.Current.GetService<TicketDeskAccountManager>();
+    var userid = this.User.Identity.GetUserId();
+}
+
+@if (tdAccountManager.HasPermission(userid, "admin", "users", true) || tdAccountManager.HasPermission(userid, "UserAdministration", "Index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "UserAdministration")">
+            <span>@_Layout.ManageUsers</span>
+        </a>
+    </li>
+}
+
+@if (tdAccountManager.HasPermission(userid, "role", "index", true) || tdAccountManager.HasPermission(userid, "Role", "Index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "Role")">
+            <span>@_Layout.ManageRoles</span>
+        </a>
+    </li>
+}
+
+@if (tdAccountManager.HasPermission(userid, "modules", "index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "Modules")">
+            <span>@_Layout.ManageModules</span>
+        </a>
+    </li>
+}
+
+@if (tdAccountManager.HasPermission(userid, "projectsettings", "index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "ProjectSettings")">
+            <span>@_Layout.ManageProjects</span>
+        </a>
+    </li>
+}
+
+@if (tdAccountManager.HasPermission(userid, "ApplicationSettings", "index", true) || tdAccountManager.HasPermission(userid, "ApplicationSettings", "Index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "ApplicationSettings")">
+            <span>@_Layout.ApplicationSettings</span>
+        </a>
+    </li>
+}
+
+@if (tdAccountManager.HasPermission(userid, "holidaymaster", "index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "HolidayMaster", new { area = "" })">
+            <span>Holiday Master</span>
+        </a>
+    </li>
+}
+
+@* 
+@if (tdAccountManager.HasPermission(userid, "PushNotificationSettings", "index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "PushNotificationSettings")">
+            <span>@_Layout.PushNotificationSettings</span>
+        </a>
+    </li>
+}
+
+@if (tdAccountManager.HasPermission(userid, "SearchManager", "index", true) || User.IsInRole("TdAdministrators"))
+{
+    <li>
+        <a href="@Url.Action("Index", "SearchManager")">
+            <span>@_Layout.SearchManagement</span>
+        </a>
+    </li>
+}
+*@

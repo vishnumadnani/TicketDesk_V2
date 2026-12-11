@@ -1,0 +1,229 @@
+@model TicketDesk.Web.Client.Models.FilterMultiSelectModel
+@using System.Linq
+
+@{
+    var selectedList = Model.SelectedValues ?? new List<string>();
+    bool isAllSelected = selectedList.Count == 0 || selectedList.Contains(Model.AllOptionValue, StringComparer.OrdinalIgnoreCase);
+
+    string displayTitle = Model.AllOptionText;
+    if (!isAllSelected && selectedList.Count > 0)
+    {
+        var matchingNames = Model.Items
+            .Where(i => selectedList.Contains(i.Value, StringComparer.OrdinalIgnoreCase) || selectedList.Contains(i.Text, StringComparer.OrdinalIgnoreCase))
+            .Select(i => i.Text)
+            .Distinct()
+            .ToList();
+
+        if (matchingNames.Count == 1)
+        {
+            displayTitle = matchingNames[0];
+        }
+        else if (matchingNames.Count > 1)
+        {
+            displayTitle = matchingNames.Count + " Selected";
+        }
+    }
+
+    var hiddenValue = isAllSelected ? Model.AllOptionValue : string.Join(",", selectedList);
+    var labelPrefix = !string.IsNullOrWhiteSpace(Model.LabelText) ? Model.LabelText + ": " : "";
+}
+
+<style>
+    .filter-multiselect-container {
+        display: inline-block;
+        position: relative;
+        vertical-align: middle;
+    }
+    .filter-multiselect-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        min-width: 220px;
+        max-width: 320px;
+        padding: 8px 10px;
+        border-radius: 14px;
+        box-shadow: 0px 10px 25px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        background-color: #ffffff;
+        z-index: 1060;
+    }
+    .filter-multiselect-container.open > .filter-multiselect-menu {
+        display: block !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+    }
+    .filter-multiselect-btn,
+    .filter-multiselect-btn:active,
+    .filter-multiselect-btn:focus,
+    .filter-multiselect-btn.active,
+    .open > .filter-multiselect-btn,
+    .open > .filter-multiselect-btn:hover,
+    .open > .filter-multiselect-btn:focus,
+    .open > .filter-multiselect-btn:active,
+    .filter-multiselect-container.open .filter-multiselect-btn {
+        background-color: #ffffff !important;
+        background: #ffffff !important;
+        color: #1e293b !important;
+        border: 1px solid var(--border-color) !important;
+        border-color: var(--border-color) !important;
+        border-radius: 8px !important;
+        height: 36px !important;
+        box-sizing: border-box !important;
+        padding: 0 12px !important;
+        font-size: 13px !important;
+        font-weight: 400 !important;
+        text-align: left !important;
+        min-width: 110px !important;
+        max-width: 220px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 5px !important;
+        white-space: nowrap !important;
+        transition: all 0.15s ease-in-out !important;
+        cursor: pointer !important;
+        margin: 0 !important;
+        line-height: normal !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+        outline: none !important;
+    }
+    .filter-multiselect-btn:hover,
+    .filter-multiselect-container.open .filter-multiselect-btn:hover {
+        background-color: #f8fafc !important;
+        background: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+    .filter-multiselect-btn .filter-prefix {
+        font-weight: 400;
+        font-size: 13px;
+        color: #64748b;
+    }
+    .filter-multiselect-btn .filter-val-text {
+        font-weight: 500;
+        font-size: 13px;
+        color: #0f172a;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .filter-multiselect-btn .fa-angle-down {
+        transition: transform 0.2s ease;
+        display: inline-block;
+    }
+    .filter-multiselect-container.open .filter-multiselect-btn .fa-angle-down {
+        transform: rotate(180deg);
+    }
+    .filter-multiselect-menu .checkbox-item {
+        padding: 7px 10px;
+        border-radius: 8px;
+        margin-bottom: 2px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+        transition: all 0.12s ease-in-out;
+    }
+    .filter-multiselect-menu .checkbox-item:hover,
+    .filter-multiselect-menu .checkbox-item.item-keyboard-focused {
+        background-color: #f8fafc !important;
+    }
+    .filter-multiselect-menu .checkbox-item:has(input:checked) {
+        background-color: #f1f0ff;
+    }
+    .filter-multiselect-menu .checkbox-item:has(input:checked):hover {
+        background-color: #eae7fe;
+    }
+    .filter-multiselect-menu input[type="checkbox"] {
+        appearance: none;
+        -webkit-appearance: none;
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid #94A3B8;
+        border-radius: 5px;
+        outline: none;
+        cursor: pointer;
+        background-color: #ffffff;
+        display: inline-grid;
+        place-content: center;
+        margin: 0;
+        flex-shrink: 0;
+        transition: all 0.12s ease-in-out;
+    }
+    .filter-multiselect-menu input[type="checkbox"]:hover {
+        border-color: #64748b;
+    }
+    .filter-multiselect-menu input[type="checkbox"]:checked {
+        background-color: #3B7DFD;
+        border-color: #3B7DFD;
+    }
+    .filter-multiselect-menu input[type="checkbox"]:checked::before {
+        content: "";
+        width: 10px;
+        height: 5.5px;
+        border-left: 2.2px solid #ffffff;
+        border-bottom: 2.2px solid #ffffff;
+        border-radius: 1px;
+        transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+    .filter-multiselect-menu label {
+        margin: 0;
+        font-weight: 500;
+        cursor: pointer;
+        font-size: 14px;
+        color: #475569;
+        width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.3;
+        transition: color 0.12s, font-weight 0.12s;
+    }
+    .filter-multiselect-menu .checkbox-item:has(input:checked) label {
+        color: #3B7DFD !important;
+        font-weight: 600 !important;
+    }
+    .filter-multiselect-divider {
+        margin: 6px 0;
+        border-top: 1px solid #f1f5f9;
+    }
+</style>
+
+<div class="filter-multiselect-container filter-dropdown-box" id="container_@Model.InputName">
+    <input type="hidden" name="@Model.InputName" id="hidden_@Model.InputName" value="@hiddenValue" class="postback" />
+    
+    <button class="btn btn-default filter-multiselect-btn" type="button" id="btn_@Model.InputName" @(Model.IsDisabled ? "disabled=\"disabled\"" : "")>
+        <span>
+            <span class="filter-prefix">@labelPrefix</span><span class="filter-val-text" id="title_@Model.InputName">@displayTitle</span>
+        </span>
+        <i class="fa fa-angle-down" style="color: #64748b; font-size: 14px; margin-left: 4px;font-weight: 600;"></i>
+    </button>
+
+    <div class="filter-multiselect-menu" aria-labelledby="btn_@Model.InputName">
+        <div style="position: relative; padding: 2px 2px 6px 2px;">
+            <i class="fa fa-search" style="position: absolute; left: 12px; top: 11px; color: #94a3b8; font-size: 13px; z-index: 10; pointer-events: none;"></i>
+            <input type="text" class="form-control input-sm txt-filter-search" data-input="@Model.InputName" placeholder="Search..." style="font-size: 13px; height: 32px; padding: 4px 10px 4px 32px !important; border-radius: 6px; border: 1px solid var(--border-color); width: 100%; box-shadow: none;" />
+        </div>
+        <div class="checkbox-item" id="item_all_@Model.InputName">
+            <input type="checkbox" class="chk-filter-all" id="chk_all_@Model.InputName" data-input="@Model.InputName" data-allval="@Model.AllOptionValue" data-alltext="@Model.AllOptionText" @(isAllSelected ? "checked=\"checked\"" : "") />
+            <label for="chk_all_@Model.InputName" style="font-weight: 600;">Select All</label>
+        </div>
+        <div class="filter-multiselect-divider"></div>
+        <div style="max-height: 220px; overflow-y: auto;">
+            @foreach (var item in Model.Items)
+            {
+                if (item.Value.Equals(Model.AllOptionValue, StringComparison.OrdinalIgnoreCase)) { continue; }
+                bool isChecked = isAllSelected || selectedList.Contains(item.Value, StringComparer.OrdinalIgnoreCase) || selectedList.Contains(item.Text, StringComparer.OrdinalIgnoreCase);
+                var safeVal = System.Text.RegularExpressions.Regex.Replace(item.Value ?? "", @"[^a-zA-Z0-9_-]", "_");
+                var itemId = "chk_" + Model.InputName + "_" + safeVal;
+                <div class="checkbox-item">
+                    <input type="checkbox" class="chk-filter-item-@Model.InputName chk-filter-item" id="@itemId" data-input="@Model.InputName" data-val="@item.Value" data-text="@item.Text" @(isChecked ? "checked=\"checked\"" : "") />
+                    <label for="@itemId">@item.Text</label>
+                </div>
+            }
+        </div>
+    </div>
+</div>

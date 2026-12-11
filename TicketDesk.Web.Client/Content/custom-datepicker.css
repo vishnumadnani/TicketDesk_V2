@@ -1,0 +1,274 @@
+/*!
+ * Custom DatePicker CSS - Pixel Perfect Implementation of Provided Design
+ * Top Header: Month ⌵  Year ⌵            ‹   ›
+ * Days: Mo Tu We Th Fr Sat Su
+ * Active: Dark Navy Circle with elevation shadow
+ * Range: Soft blue capsule
+ * Today: Soft circular badge
+ * Card: 24px rounded floating container
+ */
+
+/* Suppress old bootstrap datepicker so only the custom datepicker is visible */
+.datepicker.dropdown-menu,
+.datepicker.datepicker-dropdown {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+.kira-custom-datepicker-popup {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 100100 !important;
+    width: 330px !important;
+    background: #ffffff !important;
+    border-radius: 24px !important;
+    border: 1px solid #eef2f6 !important;
+    box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12), 0 8px 16px -6px rgba(15, 23, 42, 0.04) !important;
+    padding: 22px 24px !important;
+    font-family: 'Rubik', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+    user-select: none;
+    -webkit-user-select: none;
+    box-sizing: border-box !important;
+    display: none;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.kira-custom-datepicker-popup.open {
+    display: block !important;
+    opacity: 1 !important;
+    transform: translateY(0) !important;
+}
+
+/* Header Row */
+.kdp-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+}
+
+.kdp-header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.kdp-dropdown-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+    font-weight: 700;
+    color: #1e293b;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    padding: 4px 6px;
+    border-radius: 8px;
+    transition: background 0.15s ease, color 0.15s ease;
+    outline: none;
+}
+
+.kdp-dropdown-btn:hover {
+    background: #f8fafc;
+    color: #0f172a;
+}
+
+.kdp-dropdown-btn svg {
+    display: inline-block;
+    transition: transform 0.2s ease;
+}
+
+.kdp-dropdown-btn.active svg {
+    transform: rotate(180deg);
+}
+
+.kdp-header-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.kdp-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #94a3b8;
+    transition: all 0.15s ease;
+    outline: none;
+    padding: 0;
+}
+
+.kdp-nav-btn:hover {
+    background: #f1f5f9;
+    color: #1e293b;
+}
+
+.kdp-nav-btn svg {
+    stroke: currentColor;
+}
+
+/* Weekday Row (Mo Tu We Th Fr Sat Su) */
+.kdp-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    text-align: center;
+    margin-bottom: 8px;
+}
+
+.kdp-weekday {
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 4px 0;
+    letter-spacing: 0.01em;
+}
+
+/* Days Grid */
+.kdp-days-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    row-gap: 4px;
+    column-gap: 0;
+    text-align: center;
+}
+
+.kdp-day-cell {
+    position: relative;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.kdp-day-number {
+    position: relative;
+    z-index: 2;
+    width: 36px;
+    height: 36px;
+    line-height: 36px;
+    text-align: center;
+    border-radius: 50%;
+    color: #1e293b;
+    transition: all 0.15s ease;
+}
+
+/* Disabled Days (Sundays, Company Holidays, User Saturday Offs) */
+.kdp-day-cell.disabled {
+    pointer-events: none !important;
+    cursor: not-allowed !important;
+    opacity: 0.35 !important;
+    background-color: #F8FAFC !important;
+}
+
+.kdp-day-cell.disabled .kdp-day-number {
+    background-color: #F8FAFC !important;
+    color: #CBD5E1 !important;
+    text-decoration: line-through !important;
+    cursor: not-allowed !important;
+    box-shadow: none !important;
+}
+
+/* Outside / Other Month Days */
+.kdp-day-cell.other-month .kdp-day-number {
+    color: #cbd5e1;
+    font-weight: 400;
+}
+
+.kdp-day-cell:not(.selected):not(.disabled):hover .kdp-day-number {
+    background-color: #f1f5f9;
+    color: #1e293b;
+}
+
+/* Today Day Marker */
+.kdp-day-cell.today:not(.selected) .kdp-day-number {
+    background-color: #f0f4f8;
+    color: #1e293b;
+    font-weight: 600;
+}
+
+/* Selected / Active Day (Dark Navy Circle with soft elevation shadow) */
+.kdp-day-cell.selected .kdp-day-number {
+    background-color: #1e293b !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    box-shadow: 0 5px 12px rgba(30, 41, 59, 0.38) !important;
+}
+
+/* Range Capsule Selection Highlight */
+.kdp-day-cell.in-range {
+    background-color: #eff4fc;
+}
+
+.kdp-day-cell.range-start {
+    border-top-left-radius: 18px;
+    border-bottom-left-radius: 18px;
+}
+
+.kdp-day-cell.range-end {
+    border-top-right-radius: 18px;
+    border-bottom-right-radius: 18px;
+}
+
+/* Month / Year Selector Overlay View */
+.kdp-picker-view {
+    display: none;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding: 10px 0;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.kdp-picker-view.active {
+    display: grid;
+}
+
+.kdp-picker-item {
+    height: 42px;
+    line-height: 42px;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 500;
+    color: #334155;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.kdp-picker-item:hover {
+    background: #f1f5f9;
+    color: #1e293b;
+}
+
+.kdp-picker-item.active {
+    background-color: #1e293b;
+    color: #ffffff;
+    font-weight: 700;
+    box-shadow: 0 4px 10px rgba(30, 41, 59, 0.3);
+}
+
+/* Scrollbar for year list */
+.kdp-picker-view::-webkit-scrollbar {
+    width: 5px;
+}
+
+.kdp-picker-view::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 4px;
+}

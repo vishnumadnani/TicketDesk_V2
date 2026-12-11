@@ -1,0 +1,448 @@
+/*!
+ * Exact Match Modern Datepicker Theme
+ * Matching: "January ⌵  2026 ⌵     ‹  ›", "Mo Tu We Th Fr Sat Su", dark navy circle, soft range pills, 24px rounded card
+ */
+
+div.datepicker,
+.datepicker-dropdown,
+.datepicker.dropdown-menu {
+  padding: 24px 26px !important;
+  -webkit-border-radius: 24px !important;
+  -moz-border-radius: 24px !important;
+  border-radius: 24px !important;
+  direction: ltr;
+  background-color: #ffffff !important;
+  border: 1px solid #eef2f6 !important;
+  -webkit-box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12), 0 8px 16px -6px rgba(15, 23, 42, 0.04) !important;
+  -moz-box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12), 0 8px 16px -6px rgba(15, 23, 42, 0.04) !important;
+  box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12), 0 8px 16px -6px rgba(15, 23, 42, 0.04) !important;
+  font-family: 'Rubik', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  width: 340px !important;
+  min-width: 340px !important;
+  box-sizing: border-box !important;
+}
+
+.datepicker-inline {
+  width: 340px !important;
+}
+
+.datepicker.datepicker-rtl {
+  direction: rtl;
+}
+
+.datepicker.datepicker-rtl table tr td span {
+  float: right;
+}
+
+.datepicker-dropdown {
+  top: 0;
+  left: 0;
+  margin-top: 10px;
+}
+
+/* Hide default pointy arrow for seamless floating card look */
+.datepicker-dropdown:before,
+.datepicker-dropdown:after {
+  display: none !important;
+}
+
+.datepicker>div {
+  display: none;
+}
+
+.datepicker.days div.datepicker-days,
+.datepicker.months div.datepicker-months,
+.datepicker.years div.datepicker-years {
+  display: block;
+}
+
+.datepicker table {
+  margin: 0;
+  width: 100% !important;
+  border-collapse: separate;
+  border-spacing: 0 4px;
+}
+
+/* Header Row Layout: "January ⌵  2026 ⌵             ‹  ›" */
+.datepicker thead tr:first-child {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  margin-bottom: 18px !important;
+  padding: 0 2px !important;
+}
+
+/* Month / Year Switcher */
+.datepicker th.datepicker-switch {
+  order: 1 !important;
+  flex: 1 1 auto !important;
+  text-align: left !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: #1e293b !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  cursor: pointer !important;
+  letter-spacing: -0.01em !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  height: auto !important;
+  line-height: normal !important;
+}
+
+.datepicker th.datepicker-switch .dp-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #1e293b;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.datepicker th.datepicker-switch .dp-header-pill svg {
+  display: inline-block;
+  margin-top: 1px;
+}
+
+/* Fallback chevron arrow if JS hasn't wrapped pills yet */
+.datepicker th.datepicker-switch:not(:has(.dp-header-pill))::after {
+  content: '' !important;
+  display: inline-block !important;
+  width: 5px !important;
+  height: 5px !important;
+  border-right: 2px solid #64748b !important;
+  border-bottom: 2px solid #64748b !important;
+  transform: rotate(45deg) translateY(-2px) !important;
+  margin-left: 6px !important;
+}
+
+/* Prev / Next Navigation Chevrons */
+.datepicker th.prev,
+.datepicker th.next {
+  width: 26px !important;
+  height: 26px !important;
+  line-height: 24px !important;
+  border-radius: 6px !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+  font-size: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #94a3b8 !important;
+  margin-left: 8px !important;
+  background: transparent !important;
+}
+
+.datepicker th.prev {
+  order: 2 !important;
+}
+
+.datepicker th.next {
+  order: 3 !important;
+}
+
+.datepicker th.prev::before {
+  content: '' !important;
+  display: inline-block !important;
+  width: 7px !important;
+  height: 7px !important;
+  border-left: 1.8px solid #94a3b8 !important;
+  border-bottom: 1.8px solid #94a3b8 !important;
+  transform: rotate(45deg) !important;
+  margin-left: 2px !important;
+}
+
+.datepicker th.next::before {
+  content: '' !important;
+  display: inline-block !important;
+  width: 7px !important;
+  height: 7px !important;
+  border-right: 1.8px solid #94a3b8 !important;
+  border-top: 1.8px solid #94a3b8 !important;
+  transform: rotate(45deg) !important;
+  margin-right: 2px !important;
+}
+
+.datepicker th.prev:hover::before {
+  border-color: #1e293b !important;
+}
+
+.datepicker th.next:hover::before {
+  border-color: #1e293b !important;
+}
+
+/* Weekday Row: "Mo Tu We Th Fr Sat Su" */
+.datepicker thead tr:nth-child(2) {
+  display: table-row !important;
+}
+
+.datepicker th.dow {
+  color: #64748b !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  text-transform: capitalize !important;
+  letter-spacing: 0.01em !important;
+  padding: 4px 0 14px 0 !important;
+  height: 32px !important;
+  line-height: 32px !important;
+  border: none !important;
+  cursor: default !important;
+  text-align: center !important;
+  width: 41px !important;
+}
+
+/* Day Cells */
+.datepicker td,
+.datepicker th {
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.datepicker table tr td.day {
+  width: 40px !important;
+  height: 40px !important;
+  line-height: 40px !important;
+  color: #1e293b !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 50% !important;
+  transition: all 0.15s ease !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+}
+
+.datepicker table tr td.day:hover,
+.datepicker table tr td.day.focused {
+  background: #f1f5f9 !important;
+  color: #1e293b !important;
+  border-radius: 50% !important;
+}
+
+/* Other Month Days (Light muted blue-gray like 29, 30, 31 in image) */
+.datepicker table tr td.old,
+.datepicker table tr td.new {
+  color: #cbd5e1 !important;
+  font-weight: 400 !important;
+}
+
+.datepicker table tr td.old:hover,
+.datepicker table tr td.new:hover {
+  background: #f8fafc !important;
+  color: #94a3b8 !important;
+  border-radius: 50% !important;
+}
+
+.datepicker table tr td.disabled,
+.datepicker table tr td.disabled:hover {
+  background: none !important;
+  color: #f1f5f9 !important;
+  cursor: not-allowed !important;
+}
+
+/* Highlighted / Today (Soft circular badge like 24 in image) */
+.datepicker table tr td.today,
+.datepicker table tr td.today:hover,
+.datepicker table tr td.today.disabled,
+.datepicker table tr td.today.disabled:hover {
+  background-color: #f0f4f8 !important;
+  background-image: none !important;
+  color: #1e293b !important;
+  font-weight: 600 !important;
+  border-radius: 50% !important;
+  border: none !important;
+}
+
+/* Selected / Active Day (Solid Dark Navy Circle with shadow like 6 & 13 in image) */
+.datepicker table tr td.active,
+.datepicker table tr td.active:hover,
+.datepicker table tr td.active.disabled,
+.datepicker table tr td.active.disabled:hover,
+.datepicker table tr td.active:active,
+.datepicker table tr td.active:hover:active {
+  background-color: #1e293b !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  border-radius: 50% !important;
+  border: none !important;
+  -webkit-box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+  -moz-box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+  box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+}
+
+/* Range Selection (Light pastel blue continuous capsule row like 6-11 in image) */
+.datepicker table tr td.range,
+.datepicker table tr td.range:hover,
+.datepicker table tr td.range.disabled,
+.datepicker table tr td.range.disabled:hover {
+  background: #eff4fc !important;
+  color: #1e293b !important;
+  -webkit-border-radius: 0 !important;
+  -moz-border-radius: 0 !important;
+  border-radius: 0 !important;
+}
+
+.datepicker table tr td.range.today,
+.datepicker table tr td.range.today:hover {
+  background-color: #e2ecfa !important;
+  color: #1e293b !important;
+  border-radius: 0 !important;
+}
+
+.datepicker table tr td.selected,
+.datepicker table tr td.selected:hover,
+.datepicker table tr td.selected.disabled,
+.datepicker table tr td.selected.disabled:hover {
+  background-color: #f0f4f8 !important;
+  color: #1e293b !important;
+  border-radius: 50% !important;
+}
+
+/* Months & Years Grid */
+.datepicker table tr td span {
+  display: block;
+  width: 23%;
+  height: 48px;
+  line-height: 48px;
+  float: left;
+  margin: 1%;
+  cursor: pointer;
+  -webkit-border-radius: 14px;
+  -moz-border-radius: 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #334155;
+  transition: all 0.15s ease;
+  text-align: center;
+}
+
+.datepicker table tr td span:hover {
+  background: #f1f5f9;
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.datepicker table tr td span.disabled,
+.datepicker table tr td span.disabled:hover {
+  background: none;
+  color: #cbd5e1;
+  cursor: not-allowed;
+}
+
+.datepicker table tr td span.active,
+.datepicker table tr td span.active:hover,
+.datepicker table tr td span.active.disabled,
+.datepicker table tr td span.active.disabled:hover,
+.datepicker table tr td span.active:active,
+.datepicker table tr td span.active:hover:active {
+  background-color: #1e293b !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  border-radius: 14px !important;
+  -webkit-box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+  -moz-box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+  box-shadow: 0 5px 12px rgba(30, 41, 59, 0.4) !important;
+}
+
+.datepicker table tr td span.old,
+.datepicker table tr td span.new {
+  color: #cbd5e1;
+}
+
+/* Footer Action Buttons (Today, Clear) */
+.datepicker tfoot {
+  border-top: 1px solid #f1f5f9;
+  display: table-footer-group;
+}
+
+.datepicker tfoot tr th {
+  padding: 10px 8px 4px 8px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  border-radius: 8px !important;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+}
+
+.datepicker tfoot tr th.today {
+  color: #1e293b !important;
+  background-color: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  margin-top: 8px !important;
+}
+
+.datepicker tfoot tr th.today:hover {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.datepicker tfoot tr th.clear {
+  color: #64748b !important;
+  background-color: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  margin-top: 8px !important;
+}
+
+.datepicker tfoot tr th.clear:hover {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+.datepicker .cw {
+  font-size: 10px;
+  width: 12px;
+  padding: 0 2px 0 5px;
+  vertical-align: middle;
+}
+
+.datepicker thead tr:first-child th.cw {
+  cursor: default;
+  background-color: transparent;
+}
+
+/* Datepicker Dropdown Specifics */
+.datepicker.dropdown-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1085 !important;
+  float: left;
+  display: none;
+  width: 340px !important;
+  min-width: 340px !important;
+  list-style: none;
+  background-color: #ffffff;
+  border: 1px solid #eef2f6;
+  -webkit-border-radius: 24px;
+  -moz-border-radius: 24px;
+  border-radius: 24px;
+  -webkit-box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12), 0 8px 16px -6px rgba(15, 23, 42, 0.04);
+  -moz-box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12), 0 8px 16px -6px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12), 0 8px 16px -6px rgba(15, 23, 42, 0.04);
+  -webkit-background-clip: padding-box;
+  -moz-background-clip: padding;
+  background-clip: padding-box;
+  color: #0f172a;
+  font-family: 'Rubik', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 24px 26px;
+}
+
+.datepicker.dropdown-menu th,
+.datepicker.dropdown-menu td {
+  padding: 0;
+}

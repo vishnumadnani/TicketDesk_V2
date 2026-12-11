@@ -1,0 +1,409 @@
+@model TicketDesk.Web.Client.Models.TagMultiSelectModel
+@using System.Linq
+@using System.Collections.Generic
+
+@{
+    var selectedTags = Model.GetSelectedTags();
+    var availableOptions = Model.AvailableOptions ?? new List<string>();
+    var hiddenValue = string.Join(",", selectedTags);
+    bool allowCustom = ViewData["AllowCustomTags"] != null ? Convert.ToBoolean(ViewData["AllowCustomTags"]) : true;
+}
+
+<style>
+    .tag-multi-container {
+        position: relative;
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    /* Outer container matching exact style of Select2 multi-containers in rows 2 & 3 */
+    .tag-multi-box {
+        min-height: 38px !important;
+        background-color: #ffffff !important;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 8px !important;
+        padding: 4px 32px 4px 6px !important;
+        display: flex !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        gap: 6px !important;
+        cursor: text;
+        transition: all 0.15s ease !important;
+        position: relative !important;
+        box-sizing: border-box !important;
+    }
+
+    .tag-multi-container.open .tag-multi-box,
+    .tag-multi-box.focused {
+        border-color: var(--theme-color, #3B7DFD) !important;
+        box-shadow: 0 0 0 3px rgba(59, 125, 253, 0.12) !important;
+    }
+
+    /* Selected tag badge matching Select2 choices */
+    .tag-badge-item {
+        background: #F1F4F9 !important;
+        border: none !important;
+        border-radius: 6px !important;
+        color: #475569 !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        padding: 5px 10px 5px 12px !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        line-height: 1.2 !important;
+        position: relative !important;
+        user-select: none;
+    }
+
+    .tag-badge-remove {
+        position: static !important;
+        transform: none !important;
+        background: none !important;
+        width: 12px !important;
+        height: 12px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        text-decoration: none !important;
+        outline: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        cursor: pointer !important;
+    }
+
+    .tag-badge-remove::after {
+        content: "" !important;
+        width: 9px;
+        height: 9px;
+        display: inline-block;
+        background-color: #475467;
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='2' y1='2' x2='10' y2='10'/%3E%3Cline x1='10' y1='2' x2='2' y2='10'/%3E%3C/svg%3E") no-repeat center / contain;
+        transition: background-color 0.15s ease;
+    }
+
+    .tag-badge-remove:hover::after {
+        background-color: #0F172A;
+    }
+
+    /* Inner input field with strictly ZERO borders/outlines/shadows */
+    html body .tag-multi-container .tag-multi-box input,
+    html body .tag-multi-container .tag-multi-box input[type="text"],
+    html body .tag-multi-container .tag-multi-box input[type="text"]:focus,
+    html body .tag-multi-container .tag-multi-box input[type="text"]:focus-visible,
+    html body .tag-multi-container .tag-multi-box input[type="text"]:focus-within,
+    html body .tag-multi-container .tag-multi-box input[type="text"]:active,
+    html body .tag-multi-container .tag-multi-box input[type="text"]:hover,
+    .tag-multi-box input,
+    .tag-multi-box input[type="text"],
+    .tag-multi-box input[type="text"]:focus,
+    .tag-multi-box input[type="text"]:focus-visible,
+    .tag-multi-box input[type="text"]:focus-within,
+    .tag-multi-box input[type="text"]:active,
+    .tag-multi-box input[type="text"]:hover,
+    .tag-input-field,
+    .tag-input-field:focus,
+    .tag-input-field:focus-visible,
+    .tag-input-field:focus-within,
+    .tag-input-field:active,
+    .tag-input-field:hover,
+    input[type="text"].tag-input-field,
+    input[type="text"].tag-input-field:focus,
+    input[type="text"].tag-input-field:focus-visible,
+    input[type="text"].tag-input-field:focus-within,
+    input[type="text"].tag-input-field:active,
+    input[type="text"].tag-input-field:hover {
+        border: 0 none transparent !important;
+        border-width: 0 !important;
+        border-style: none !important;
+        border-color: transparent !important;
+        outline: 0 none transparent !important;
+        outline-width: 0 !important;
+        outline-style: none !important;
+        outline-color: transparent !important;
+        outline-offset: 0 !important;
+        background: transparent !important;
+        background-color: transparent !important;
+        box-shadow: none !important;
+        -webkit-box-shadow: none !important;
+        -moz-box-shadow: none !important;
+        appearance: none !important;
+        -webkit-appearance: none !important;
+        -moz-appearance: none !important;
+        font-size: 13px !important;
+        color: #0F172A !important;
+        padding: 2px 4px !important;
+        margin: 0 !important;
+        flex: 1 1 50px !important;
+        min-width: 50px !important;
+        height: 24px !important;
+        line-height: 24px !important;
+        font-family: inherit !important;
+        border-radius: 0 !important;
+    }
+
+    /* Right Arrow Icon matching exact chevron style of Select2 wrapper */
+    .tag-arrow-icon {
+        content: '';
+        position: absolute;
+        right: 14px;
+        top: 15px;
+        width: 7px;
+        height: 7px;
+        border-right: 2px solid #64748B;
+        border-bottom: 2px solid #64748B;
+        transform: rotate(45deg);
+        pointer-events: none;
+        z-index: 5;
+        transition: transform 0.2s ease;
+    }
+
+    .tag-multi-container.open .tag-arrow-icon {
+        transform: rotate(-135deg);
+        top: 17px;
+    }
+
+    /* Dropdown Options Menu */
+    .tag-dropdown-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        right: 0;
+        background: #ffffff !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12) !important;
+        z-index: 100050 !important;
+        padding: 6px !important;
+        max-height: 220px;
+        overflow-y: auto;
+    }
+
+    .tag-multi-container.open .tag-dropdown-menu {
+        display: block !important;
+    }
+
+    .tag-option-item {
+        padding: 8px 12px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #334155;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 0.12s ease, color 0.12s ease;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .tag-option-item:hover,
+    .tag-option-item.highlighted {
+        background-color: rgba(59, 125, 253, 0.08) !important;
+        color: var(--theme-color, #3B7DFD) !important;
+        font-weight: 600 !important;
+    }
+
+    .tag-no-options {
+        padding: 8px 12px;
+        font-size: 13px;
+        color: #94A3B8;
+        font-style: italic;
+    }
+</style>
+
+<div class="tag-multi-container" id="tag_container_@Model.InputName" data-input="@Model.InputName" data-allow-custom="@(allowCustom ? "true" : "false")">
+    <!-- Hidden Input for Form Submission -->
+    <input type="hidden" name="@Model.InputName" id="hidden_@Model.InputName" value="@hiddenValue" />
+
+    <!-- Visual Tag Input Box -->
+    <div class="tag-multi-box" id="box_@Model.InputName">
+        <div class="tag-badge-list" id="badges_@Model.InputName" style="display: contents;">
+            @foreach (var tag in selectedTags)
+            {
+                <span class="tag-badge-item" data-val="@tag">
+                    <span>@tag</span>
+                    <span class="tag-badge-remove" data-val="@tag"></span>
+                </span>
+            }
+        </div>
+        <input type="text" class="tag-input-field" id="input_@Model.InputName" placeholder="@(selectedTags.Count == 0 ? Model.Placeholder : "")" autocomplete="off" style="border: 0 none transparent !important; border-width: 0 !important; outline: 0 none transparent !important; outline-width: 0 !important; outline-offset: 0 !important; box-shadow: none !important; -webkit-box-shadow: none !important; background: transparent !important; background-color: transparent !important; border-radius: 0 !important;" />
+        <span class="tag-arrow-icon"></span>
+    </div>
+
+    <!-- Dropdown Options -->
+    <div class="tag-dropdown-menu" id="menu_@Model.InputName">
+        <div class="tag-options-scroll">
+            @foreach (var opt in availableOptions)
+            {
+                bool isSel = selectedTags.Contains(opt, StringComparer.OrdinalIgnoreCase);
+                <div class="tag-option-item" data-val="@opt" style="@(isSel ? "display: none;" : "")">
+                    <span>@opt</span>
+                </div>
+            }
+            <div class="tag-no-options" style="display: none;">No matching choices (type at least 2 characters & press Enter to add)</div>
+        </div>
+    </div>
+</div>
+
+<script type="text/javascript">
+    (function () {
+        $(document).ready(function () {
+            var inputName = "@Model.InputName";
+            var $container = $("#tag_container_" + inputName);
+            var $hidden = $("#hidden_" + inputName);
+            var $box = $("#box_" + inputName);
+            var $input = $("#input_" + inputName);
+            var $menu = $("#menu_" + inputName);
+            var placeholderText = "@Model.Placeholder";
+            var allowCustom = $container.attr('data-allow-custom') === "true";
+
+            function getTags() {
+                var val = $.trim($hidden.val());
+                if (!val) return [];
+                return val.split(',').map(function (t) { return $.trim(t); }).filter(function (t) { return t.length > 0; });
+            }
+
+            function setTags(tags) {
+                var unique = [];
+                $.each(tags, function (i, el) {
+                    if ($.inArray(el, unique) === -1 && $.trim(el).length > 0) unique.push($.trim(el));
+                });
+                $hidden.val(unique.join(','));
+                renderBadges(unique);
+                updateDropdownState(unique);
+            }
+
+            function renderBadges(tags) {
+                var $list = $box.find('.tag-badge-list');
+                $list.empty();
+                $.each(tags, function (i, tag) {
+                    var $badge = $('<span class="tag-badge-item" data-val="' + tag + '"><span>' + tag + '</span><span class="tag-badge-remove" data-val="' + tag + '"></span></span>');
+                    $list.append($badge);
+                });
+                if (tags.length === 0) {
+                    $input.attr('placeholder', placeholderText);
+                } else {
+                    $input.removeAttr('placeholder');
+                }
+            }
+
+            //TODO : Added By Vishnu 10-12-2026
+            function updateDropdownState(tags) {
+                var query = $.trim($input.val()).toLowerCase();
+                var tagsLower = $.map(tags || [], function (t) { return $.trim(t).toLowerCase(); });
+                var visibleCount = 0;
+                $menu.find('.tag-option-item').each(function () {
+                    var val = $.trim($(this).attr('data-val')).toLowerCase();
+                    var isSelected = $.inArray(val, tagsLower) !== -1;
+                    var text = $(this).text().toLowerCase();
+                    if (!isSelected && (!query || text.indexOf(query) !== -1)) {
+                        $(this).show();
+                        visibleCount++;
+                    } else {
+                        $(this).hide();
+                    }
+                });
+                if (visibleCount === 0) {
+                    var msg = query.length > 0
+                        ? (allowCustom ? "No matching choices (type at least 2 characters & press Enter to add)" : "No matching choices")
+                        : "No more options";
+                    $menu.find('.tag-no-options').text(msg).show();
+                } else {
+                    $menu.find('.tag-no-options').hide();
+                }
+            }
+
+            updateDropdownState(getTags());
+
+            function addTag(tag, force) {
+                tag = $.trim(tag);
+                if (!tag) return;
+                if (!force && !allowCustom) return;
+                if (!force && allowCustom && tag.length < 2) return;
+                var current = getTags();
+                if ($.inArray(tag, current) === -1) {
+                    current.push(tag);
+                    setTags(current);
+                }
+                $input.val('');
+                filterOptions('');
+            }
+
+            function removeTag(tag) {
+                var current = getTags();
+                var index = $.inArray(tag, current);
+                if (index !== -1) {
+                    current.splice(index, 1);
+                    setTags(current);
+                }
+            }
+
+            function filterOptions(term) {
+                var currentTags = getTags();
+                updateDropdownState(currentTags);
+            }
+
+            // Click Box to focus input & toggle dropdown
+            $box.on('click', function (e) {
+                if ($(e.target).hasClass('tag-badge-remove')) {
+                    var tagToRemove = $(e.target).closest('.tag-badge-item').attr('data-val');
+                    removeTag(tagToRemove);
+                    return;
+                }
+                $container.addClass('open');
+                $input.focus();
+            });
+
+            // Input Event Handling
+            $input.on('focus', function () {
+                $box.addClass('focused');
+                $container.addClass('open');
+            }).on('blur', function () {
+                $box.removeClass('focused');
+            }).on('keydown', function (e) {
+                if (e.keyCode === 13 || e.keyCode === 188) { // Enter or Comma
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (allowCustom) {
+                        var newTag = $.trim($(this).val().replace(',', ''));
+                        if (newTag && newTag.length >= 2) {
+                            addTag(newTag);
+                        }
+                    }
+                    return false;
+                }
+                if (e.keyCode === 8 && $(this).val() === '') { // Backspace on empty input
+                    var tags = getTags();
+                    if (tags.length > 0) {
+                        removeTag(tags[tags.length - 1]);
+                    }
+                }
+            }).on('keyup input', function (e) {
+                if (e.keyCode === 13 || e.keyCode === 188) {
+                    return false;
+                }
+                var query = $(this).val();
+                filterOptions(query);
+            });
+
+            // Click Option from Dropdown
+            $menu.on('click', '.tag-option-item', function (e) {
+                e.stopPropagation();
+                var val = $(this).attr('data-val');
+                addTag(val, true);
+                $input.focus();
+            });
+
+            // Close dropdown when clicking outside
+            $(document).on('click', function (e) {
+                if (!$(e.target).closest($container).length) {
+                    $container.removeClass('open');
+                }
+            });
+        });
+    })();
+</script>
